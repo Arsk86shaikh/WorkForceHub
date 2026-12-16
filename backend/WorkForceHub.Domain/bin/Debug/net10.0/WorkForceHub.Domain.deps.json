@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "WorkForceHub.Domain/1.0.0": {
+        "runtime": {
+          "WorkForceHub.Domain.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "WorkForceHub.Domain/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}
