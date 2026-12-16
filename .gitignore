@@ -1,0 +1,44 @@
+# .NET / Visual Studio
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+TestResults/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+appsettings.*.json
+!appsettings.json
+!appsettings.*.example.json
+
+# Database dumps and private uploads
+*.bak
+*.dump
+*.sql
+uploads/
+storage/
+
+# Node / Vite frontend
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
