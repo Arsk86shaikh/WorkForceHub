@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\WorkForceHub.Domain\WorkForceHub.Domain.csproj" />
     <ProjectReference Include="..\WorkForceHub.Application\WorkForceHub.Application.csproj" />
+    <ProjectReference Include="..\WorkForceHub.Infrastructure\WorkForceHub.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

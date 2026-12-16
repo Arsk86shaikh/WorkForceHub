@@ -60,7 +60,7 @@ public static class DependencyInjection
 
             var effectiveConnectionString = string.IsNullOrWhiteSpace(connectionString)
                 ? "Host=localhost;Port=5432;Database=workforcehub_unconfigured"
-                : connectionString;
+                : PostgresConnectionStringNormalizer.Normalize(connectionString);
 
             options.UseNpgsql(
                 effectiveConnectionString,

@@ -19,7 +19,7 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<App
 
         var optionsBuilder = new DbContextOptionsBuilder<ApplicationDbContext>();
         optionsBuilder.UseNpgsql(
-            connectionString,
+            PostgresConnectionStringNormalizer.Normalize(connectionString),
             npgsql => npgsql.MigrationsHistoryTable(
                 "__EFMigrationsHistory",
                 ApplicationDbContext.DefaultSchema));

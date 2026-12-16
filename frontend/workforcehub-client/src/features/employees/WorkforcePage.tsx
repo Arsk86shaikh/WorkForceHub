@@ -77,7 +77,7 @@ export function WorkforcePage() {
                 }`}
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                System Accounts (Supabase)
+                User Accounts
               </button>
             </div>
           ) : undefined

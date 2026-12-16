@@ -6,9 +6,9 @@ import {
   CalendarCheck2,
   CalendarOff,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Database,
   FileText,
   FolderKanban,
   HardHat,
@@ -31,6 +31,7 @@ import {
   type SampleNotification,
 } from '../../data/workforceSampleData';
 import { useAuth } from '../../features/auth/useAuth';
+import { getDashboardRouteForRole } from '../../features/landing/roleRouting';
 import { APP_ROLES, ROLE_META, type AppRole } from '../../types/auth';
 
 interface NavItem {
@@ -111,10 +112,15 @@ const SIDEBAR_ITEMS: NavItem[] = [
 
 const ROUTE_BREADCRUMBS: Record<string, string> = {
   '/dashboard': 'Dashboard',
+  '/dashboard/admin': 'Company Admin Dashboard',
+  '/dashboard/manager': 'Project Manager Dashboard',
+  '/dashboard/supervisor': 'Supervisor Dashboard',
+  '/dashboard/worker': 'Worker Dashboard',
+  '/dashboard/client': 'Client Portal',
   '/projects': 'Projects',
   '/tasks': 'Tasks',
   '/workforce': 'Workforce',
-  '/users': 'Workforce Access',
+  '/users': 'User Accounts',
   '/teams': 'Teams',
   '/attendance': 'Attendance',
   '/leaves': 'Leave Management',
@@ -139,9 +145,12 @@ export function AppShell() {
 
   const primaryRole = (user?.roles[0] ?? 'Worker') as AppRole;
   const roleMeta = ROLE_META[primaryRole] ?? ROLE_META.Worker;
-  const dbConnected = health?.database === 'connected';
+  const workspaceOnline = health?.database === 'connected';
+  const dashboardRoute = getDashboardRouteForRole(primaryRole);
 
-  const visibleNavItems = SIDEBAR_ITEMS.filter((item) => item.roles.includes(primaryRole));
+  const visibleNavItems = SIDEBAR_ITEMS.filter((item) => item.roles.includes(primaryRole)).map(
+    (item) => (item.to === '/dashboard' ? { ...item, to: dashboardRoute } : item),
+  );
   const activeWorkspace = WORKSPACES.find((w) => w.id === workspaceId) ?? WORKSPACES[0];
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -168,7 +177,7 @@ export function AppShell() {
               isCollapsed ? 'justify-center' : 'justify-between'
             }`}
           >
-            <Link to="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
+            <Link to={dashboardRoute} className="flex items-center gap-2.5 overflow-hidden">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#0D9488] text-white">
                 <HardHat className="h-4 w-4" />
               </div>
@@ -249,30 +258,27 @@ export function AppShell() {
           {!isCollapsed ? (
             <div className="mb-2.5 flex items-center justify-between rounded-md bg-black/20 px-2.5 py-2 text-[11px]">
               <span className="flex items-center gap-1.5 text-slate-300">
-                <Database className="h-3.5 w-3.5 text-teal-300" />
-                Supabase
+                <CheckCircle2 className="h-3.5 w-3.5 text-teal-300" />
+                Workspace
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 font-medium ${
-                  dbConnected ? 'text-emerald-300' : 'text-amber-300'
+                  workspaceOnline ? 'text-emerald-300' : 'text-slate-300'
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    dbConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                    workspaceOnline ? 'bg-emerald-400' : 'bg-teal-400'
                   }`}
                 />
-                {health?.database ?? 'checking'}
+                {workspaceOnline ? 'Online' : 'Active'}
               </span>
             </div>
           ) : (
-            <div
-              title={`Supabase: ${health?.database ?? 'checking'}`}
-              className="mb-2.5 flex justify-center"
-            >
+            <div title="Workspace Active" className="mb-2.5 flex justify-center">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  dbConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                  workspaceOnline ? 'bg-emerald-400' : 'bg-teal-400'
                 }`}
               />
             </div>
@@ -377,7 +383,7 @@ export function AppShell() {
                 className="hidden items-center gap-1.5 text-xs text-[#64748B] md:flex"
               >
                 <span className="text-[#E2E8F0]">|</span>
-                <Link to="/dashboard" className="hover:text-[#172B4D]">
+                <Link to={dashboardRoute} className="hover:text-[#172B4D]">
                   WorkForceHub
                 </Link>
                 <ChevronRight className="h-3.5 w-3.5" />

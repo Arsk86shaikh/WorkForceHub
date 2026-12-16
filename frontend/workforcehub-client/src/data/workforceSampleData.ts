@@ -727,7 +727,7 @@ export const SAMPLE_DOCUMENTS: SampleDocument[] = [
     uploadedBy: 'Rohan Kulkarni',
     updatedAt: '2026-12-14',
     size: '4.8 MB',
-    bucket: 'workforce-documents (private)',
+    bucket: 'Company Vault (Restricted)',
   },
   {
     id: 'doc-2',
@@ -737,7 +737,7 @@ export const SAMPLE_DOCUMENTS: SampleDocument[] = [
     uploadedBy: 'Ananya Deshpande',
     updatedAt: '2026-12-15',
     size: '840 KB',
-    bucket: 'workforce-documents (private)',
+    bucket: 'Company Vault (Restricted)',
   },
   {
     id: 'doc-3',
@@ -747,7 +747,7 @@ export const SAMPLE_DOCUMENTS: SampleDocument[] = [
     uploadedBy: 'Sandeep Patil',
     updatedAt: '2026-12-11',
     size: '1.3 MB',
-    bucket: 'workforce-documents (private)',
+    bucket: 'Company Vault (Restricted)',
   },
 ];
 
@@ -810,9 +810,9 @@ export const RECENT_ACTIVITY = [
   },
   {
     id: 'act-4',
-    actor: 'System Auth',
-    action: 'enforced ASP.NET Core Identity + SHA-256 token rotation',
-    target: 'workforce schema',
+    actor: 'Operations Portal',
+    action: 'approved Span 3 crane rigging shift schedule',
+    target: 'PRJ-2026-014',
     time: 'Today',
   },
 ];

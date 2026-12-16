@@ -85,7 +85,7 @@ export function UserDirectoryPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-[#172B4D]">
-            System User Accounts (Supabase Identity)
+            Company User Accounts
           </h2>
           <p className="mt-0.5 text-xs text-[#64748B]">
             Provision accounts across all 5 roles and enforce immediate activation/deactivation.
@@ -244,7 +244,7 @@ export function UserDirectoryPage() {
       )}
 
       {usersQuery.isLoading ? (
-        <LoadingState message="Loading Supabase workforce accounts..." />
+        <LoadingState message="Loading company user accounts..." />
       ) : usersQuery.isError ? (
         <ErrorState
           message={parseApiError(usersQuery.error, 'Could not load users.').detail}

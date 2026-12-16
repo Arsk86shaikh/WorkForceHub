@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using WorkForceHub.Application.Interfaces;
+using WorkForceHub.Infrastructure.Persistence;
 
 namespace WorkForceHub.Infrastructure.Services;
 
@@ -24,7 +25,8 @@ public sealed class PostgresHealthChecker(
 
         try
         {
-            var builder = new NpgsqlConnectionStringBuilder(connectionString);
+            var normalizedConnectionString = PostgresConnectionStringNormalizer.Normalize(connectionString);
+            var builder = new NpgsqlConnectionStringBuilder(normalizedConnectionString);
             if (builder.Timeout <= 0 || builder.Timeout > 5)
             {
                 builder.Timeout = 5;

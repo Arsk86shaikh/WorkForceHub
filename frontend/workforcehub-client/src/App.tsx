@@ -9,6 +9,8 @@ import { OverviewPage } from './features/dashboard/OverviewPage';
 import { DocumentsPage } from './features/documents/DocumentsPage';
 import { WorkforcePage } from './features/employees/WorkforcePage';
 import { ExpensesPage } from './features/expenses/ExpensesPage';
+import { LandingPage } from './features/landing/LandingPage';
+import { getDashboardRouteForRole } from './features/landing/roleRouting';
 import { LeavesPage } from './features/leaves/LeavesPage';
 import { ProjectsPage } from './features/projects/ProjectsPage';
 import { ReportsPage } from './features/reports/ReportsPage';
@@ -18,7 +20,7 @@ import { TeamsPage } from './features/teams/TeamsPage';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 
 function HomePortalRoute() {
-  const { isAuthenticated, isBootstrapping } = useAuth();
+  const { isAuthenticated, isBootstrapping, user } = useAuth();
 
   if (isBootstrapping) {
     return (
@@ -31,11 +33,16 @@ function HomePortalRoute() {
     );
   }
 
-  if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+  if (isAuthenticated && user) {
+    return <Navigate to={getDashboardRouteForRole(user.roles[0])} replace />;
   }
 
-  return <AuthPage />;
+  return <LandingPage />;
+}
+
+function DashboardRoleRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={getDashboardRouteForRole(user?.roles[0])} replace />;
 }
 
 export function App() {
@@ -47,7 +54,34 @@ export function App() {
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
-          <Route path="/dashboard" element={<OverviewPage />} />
+          <Route path="/dashboard" element={<DashboardRoleRedirect />} />
+
+          <Route element={<ProtectedRoute requiredRoles={['CompanyAdmin']} />}>
+            <Route path="/dashboard/admin" element={<OverviewPage roleView="CompanyAdmin" />} />
+          </Route>
+
+          <Route element={<ProtectedRoute requiredRoles={['ProjectManager']} />}>
+            <Route
+              path="/dashboard/manager"
+              element={<OverviewPage roleView="ProjectManager" />}
+            />
+          </Route>
+
+          <Route element={<ProtectedRoute requiredRoles={['Supervisor']} />}>
+            <Route
+              path="/dashboard/supervisor"
+              element={<OverviewPage roleView="Supervisor" />}
+            />
+          </Route>
+
+          <Route element={<ProtectedRoute requiredRoles={['Worker']} />}>
+            <Route path="/dashboard/worker" element={<OverviewPage roleView="Worker" />} />
+          </Route>
+
+          <Route element={<ProtectedRoute requiredRoles={['Client']} />}>
+            <Route path="/dashboard/client" element={<OverviewPage roleView="Client" />} />
+          </Route>
+
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
