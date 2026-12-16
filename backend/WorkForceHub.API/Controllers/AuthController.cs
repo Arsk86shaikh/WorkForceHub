@@ -13,15 +13,23 @@ namespace WorkForceHub.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]
-public sealed class AuthController(IAuthService authService) : ApiControllerBase
+public sealed class AuthController(
+    IAuthService authService,
+    IConfiguration configuration) : ApiControllerBase
 {
     public const string RefreshCookieName = "wfh_refresh_token";
 
     [HttpGet("setup-status")]
     [AllowAnonymous]
     [ProducesResponseType<SetupStatusDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<SetupStatusDto>> GetSetupStatus(CancellationToken cancellationToken)
     {
+        if (IsDatabaseUnconfigured())
+        {
+            return DatabaseNotConfiguredProblem();
+        }
+
         return Ok(await authService.GetSetupStatusAsync(cancellationToken));
     }
 
@@ -31,11 +39,47 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
     [ProducesResponseType<AuthSessionDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<AuthSessionDto>> BootstrapAdmin(
         [FromBody] BootstrapAdminRequest request,
         CancellationToken cancellationToken)
     {
+        if (IsDatabaseUnconfigured())
+        {
+            return DatabaseNotConfiguredProblem();
+        }
+
         var result = await authService.BootstrapAdminAsync(
+            request,
+            GetClientIpAddress(),
+            cancellationToken);
+
+        if (result.IsSuccess && result.Value is not null)
+        {
+            AppendRefreshCookie(result.Value.RefreshToken, result.Value.RefreshTokenExpiresAtUtc);
+        }
+
+        return ToActionResult(result, StatusCodes.Status201Created);
+    }
+
+    [HttpPost("register")]
+    [AllowAnonymous]
+    [EnableRateLimiting(ServiceCollectionExtensions.AuthRateLimitPolicy)]
+    [ProducesResponseType<AuthSessionDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<AuthSessionDto>> Register(
+        [FromBody] RegisterRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (IsDatabaseUnconfigured())
+        {
+            return DatabaseNotConfiguredProblem();
+        }
+
+        var result = await authService.RegisterAsync(
             request,
             GetClientIpAddress(),
             cancellationToken);
@@ -54,10 +98,16 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
     [ProducesResponseType<AuthSessionDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<AuthSessionDto>> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
+        if (IsDatabaseUnconfigured())
+        {
+            return DatabaseNotConfiguredProblem();
+        }
+
         var result = await authService.LoginAsync(
             request,
             GetClientIpAddress(),
@@ -76,10 +126,16 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
     [EnableRateLimiting(ServiceCollectionExtensions.AuthRateLimitPolicy)]
     [ProducesResponseType<AuthSessionDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<AuthSessionDto>> Refresh(
         [FromBody] RefreshTokenRequest? request,
         CancellationToken cancellationToken)
     {
+        if (IsDatabaseUnconfigured())
+        {
+            return DatabaseNotConfiguredProblem();
+        }
+
         var rawToken = !string.IsNullOrWhiteSpace(request?.RefreshToken)
             ? request.RefreshToken
             : Request.Cookies[RefreshCookieName];
@@ -206,6 +262,15 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
         var result = await authService.UpdateUserStatusAsync(id, adminId.Value, request, cancellationToken);
         return ToActionResult(result);
     }
+
+    private bool IsDatabaseUnconfigured() =>
+        string.IsNullOrWhiteSpace(configuration.GetConnectionString("DefaultConnection"));
+
+    private ObjectResult DatabaseNotConfiguredProblem() =>
+        Problem(
+            statusCode: StatusCodes.Status503ServiceUnavailable,
+            title: "Supabase database not configured.",
+            detail: "Configure ConnectionStrings:DefaultConnection via dotnet user-secrets and restart the API.");
 
     private void AppendRefreshCookie(string refreshToken, DateTimeOffset expiresAtUtc)
     {

@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using WorkForceHub.Application.Common;
 using WorkForceHub.Application.Features.Auth;
+using WorkForceHub.Application.Features.Dashboard;
 using WorkForceHub.Domain.Enums;
 using WorkForceHub.Infrastructure.Persistence;
 
@@ -331,6 +332,94 @@ public sealed class AuthEndpointsTests
         using var json = JsonDocument.Parse(raw);
         Assert.Equal(429, json.RootElement.GetProperty("status").GetInt32());
         Assert.True(json.RootElement.TryGetProperty("correlationId", out _));
+    }
+
+    [Fact]
+    public async Task Register_AllowsFirstCompanyAdminAndOperationalRoles_BlocksSecondAdminWith403()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var firstAdmin = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+        {
+            FullName = "Initial Admin",
+            Email = "first.admin@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.CompanyAdmin
+        });
+        Assert.Equal(HttpStatusCode.Created, firstAdmin.StatusCode);
+
+        var secondAdmin = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+        {
+            FullName = "Second Admin",
+            Email = "second.admin@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.CompanyAdmin
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, secondAdmin.StatusCode);
+
+        var managerResp = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+        {
+            FullName = "Site PM",
+            Email = "pm@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.ProjectManager
+        });
+        Assert.Equal(HttpStatusCode.Created, managerResp.StatusCode);
+        var managerSession = await managerResp.Content.ReadFromJsonAsync<AuthSessionDto>();
+        Assert.NotNull(managerSession);
+        Assert.Contains(AppRoles.ProjectManager, managerSession.User.Roles);
+
+        var duplicateResp = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+        {
+            FullName = "Duplicate PM",
+            Email = "pm@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.Worker
+        });
+        Assert.Equal(HttpStatusCode.Conflict, duplicateResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task DashboardSummary_ReturnsAdminMetricsOnlyForCompanyAdmin()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var unauth = await client.GetAsync("/api/v1/dashboard/summary");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+
+        var adminSession = await BootstrapAdminAsync(client);
+
+        var workerRegister = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+        {
+            FullName = "Field Worker",
+            Email = "worker.dash@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.Worker
+        });
+        Assert.Equal(HttpStatusCode.Created, workerRegister.StatusCode);
+        var workerSession = await workerRegister.Content.ReadFromJsonAsync<AuthSessionDto>();
+        Assert.NotNull(workerSession);
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", adminSession.AccessToken);
+        var adminSummaryResp = await client.GetAsync("/api/v1/dashboard/summary");
+        Assert.Equal(HttpStatusCode.OK, adminSummaryResp.StatusCode);
+        var adminSummary = await adminSummaryResp.Content.ReadFromJsonAsync<DashboardSummaryDto>();
+        Assert.NotNull(adminSummary);
+        Assert.Equal(AppRoles.CompanyAdmin, adminSummary.PrimaryRole);
+        Assert.NotNull(adminSummary.AdminMetrics);
+        Assert.Equal(2, adminSummary.AdminMetrics.TotalUsers);
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", workerSession.AccessToken);
+        var workerSummaryResp = await client.GetAsync("/api/v1/dashboard/summary");
+        Assert.Equal(HttpStatusCode.OK, workerSummaryResp.StatusCode);
+        var workerSummary = await workerSummaryResp.Content.ReadFromJsonAsync<DashboardSummaryDto>();
+        Assert.NotNull(workerSummary);
+        Assert.Equal(AppRoles.Worker, workerSummary.PrimaryRole);
+        Assert.Null(workerSummary.AdminMetrics);
     }
 
     private static async Task<AuthSessionDto> BootstrapAdminAsync(HttpClient client)

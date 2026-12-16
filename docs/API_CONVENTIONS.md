@@ -15,6 +15,8 @@
 ## Implemented Phase 1 Strong Auth Endpoints
 - `GET /api/v1/auth/setup-status` — Reports whether initial `CompanyAdmin` bootstrap is required (`requiresInitialAdmin`).
 - `POST /api/v1/auth/bootstrap-admin` — Creates the very first `CompanyAdmin` when no users exist (`409` once initialized, rate-limited).
+- `POST /api/v1/auth/register` — Self-registers a new user with a selected role (`CompanyAdmin` permitted only when 0 users exist; `403` afterwards; `409` on duplicate email, rate-limited).
+- `GET /api/v1/dashboard/summary` — Returns role-scoped dashboard capabilities, session count, and `CompanyAdmin`-only user metrics (`null` for non-admin roles).
 - `POST /api/v1/auth/login` — Authenticates credentials, enforces lockout (`5` failures / `15` min) & `IsActive`, issues 15-min JWT + rotated hashed refresh token + `HttpOnly` cookie (rate-limited).
 - `POST /api/v1/auth/refresh` — Validates SHA-256 hashed refresh token (body or `HttpOnly` cookie), rotates pair, detects token reuse and revokes all active sessions (rate-limited).
 - `POST /api/v1/auth/logout` — Revokes active refresh token(s) and clears `HttpOnly` cookie (`204 No Content`).

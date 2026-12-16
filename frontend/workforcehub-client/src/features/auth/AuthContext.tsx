@@ -13,6 +13,7 @@ import {
   authApi,
   type BootstrapAdminPayload,
   type LoginPayload,
+  type RegisterPayload,
 } from './authApi';
 import { AuthContext, type AuthContextValue } from './useAuth';
 
@@ -125,6 +126,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applySession],
   );
 
+  const register = useCallback(
+    async (payload: RegisterPayload) => {
+      const session = await authApi.register(payload);
+      applySession(session);
+      queryClient.clear();
+      return session;
+    },
+    [applySession],
+  );
+
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
@@ -150,6 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       healthError,
       login,
       bootstrapAdmin,
+      register,
       logout,
       refreshProfile,
       recheckEnvironment,
@@ -163,6 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       healthError,
       login,
       bootstrapAdmin,
+      register,
       logout,
       refreshProfile,
       recheckEnvironment,

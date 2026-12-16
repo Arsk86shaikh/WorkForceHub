@@ -58,7 +58,7 @@ export function AppShell() {
             Active Phase 1
           </div>
           <NavLink
-            to="/"
+            to="/dashboard"
             end
             onClick={() => setMobileOpen(false)}
             className={({ isActive }) =>
@@ -70,7 +70,7 @@ export function AppShell() {
             }
           >
             <LayoutDashboard className="h-4 w-4 shrink-0" />
-            Operations Overview
+            {primaryRole === 'Client' ? 'Client Portal' : `${roleMeta.label} Dashboard`}
           </NavLink>
 
           {isAdmin && (

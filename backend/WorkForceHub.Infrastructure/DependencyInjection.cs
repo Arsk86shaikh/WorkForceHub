@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using WorkForceHub.Application.Features.Auth;
+using WorkForceHub.Application.Features.Dashboard;
 using WorkForceHub.Application.Interfaces;
 using WorkForceHub.Infrastructure.Identity;
 using WorkForceHub.Infrastructure.Persistence;
@@ -89,6 +90,7 @@ public static class DependencyInjection
 
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<IDatabaseHealthChecker, PostgresHealthChecker>();
 
         return services;

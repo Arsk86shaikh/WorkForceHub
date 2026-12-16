@@ -14,6 +14,11 @@ public interface IAuthService
         string? ipAddress,
         CancellationToken cancellationToken);
 
+    Task<Result<AuthSessionDto>> RegisterAsync(
+        RegisterRequest request,
+        string? ipAddress,
+        CancellationToken cancellationToken);
+
     Task<Result<AuthSessionDto>> LoginAsync(
         LoginRequest request,
         string? ipAddress,

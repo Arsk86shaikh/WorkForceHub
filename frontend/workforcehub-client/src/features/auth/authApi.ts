@@ -6,6 +6,7 @@ import type {
   SetupStatus,
   UserProfile,
 } from '../../types/auth';
+import type { DashboardSummary } from '../../types/dashboard';
 import type { HealthStatus } from '../../types/health';
 
 export interface LoginPayload {
@@ -17,6 +18,13 @@ export interface BootstrapAdminPayload {
   fullName: string;
   email: string;
   password: string;
+}
+
+export interface RegisterPayload {
+  fullName: string;
+  email: string;
+  password: string;
+  role: AppRole;
 }
 
 export interface CreateUserPayload {
@@ -44,6 +52,16 @@ export const authApi = {
 
   async bootstrapAdmin(payload: BootstrapAdminPayload): Promise<AuthSession> {
     const { data } = await apiClient.post<AuthSession>('/v1/auth/bootstrap-admin', payload);
+    return data;
+  },
+
+  async register(payload: RegisterPayload): Promise<AuthSession> {
+    const { data } = await apiClient.post<AuthSession>('/v1/auth/register', payload);
+    return data;
+  },
+
+  async getDashboardSummary(): Promise<DashboardSummary> {
+    const { data } = await apiClient.get<DashboardSummary>('/v1/dashboard/summary');
     return data;
   },
 
