@@ -15,10 +15,26 @@ builder.Host.UseSerilog((context, configuration) =>
 });
 
 builder.Services
-    .AddInfrastructure(builder.Configuration)
+    .AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment())
     .AddApiFoundation(builder.Configuration);
 
 var app = builder.Build();
+
+if (app.Environment.IsDevelopment() &&
+    string.IsNullOrWhiteSpace(app.Configuration["Jwt:SigningKey"]))
+{
+    app.Logger.LogWarning(
+        "Jwt:SigningKey is not configured. Using an ephemeral in-memory development key; configure user-secrets for persistent tokens.");
+}
+else if (!app.Environment.IsDevelopment())
+{
+    _ = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<WorkForceHub.Infrastructure.Identity.JwtOptions>>().Value;
+    if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("DefaultConnection")))
+    {
+        throw new InvalidOperationException(
+            "ConnectionStrings:DefaultConnection must be configured.");
+    }
+}
 
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseExceptionHandler();
@@ -40,6 +56,8 @@ else
 }
 
 app.UseCors(ServiceCollectionExtensions.FrontendCorsPolicy);
+app.UseRateLimiter();
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

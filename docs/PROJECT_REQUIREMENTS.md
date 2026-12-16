@@ -13,7 +13,7 @@ WorkForceHub is a multi-role construction and workforce management platform buil
 
 ## Phased Delivery Roadmap
 1. **Phase 0 — Foundation (Done)**: Clean Architecture scaffold, Tailwind v4, health probes, `ProblemDetails`, correlation IDs, Serilog, CORS, Swagger, config templates, and baseline integration tests.
-2. **Phase 1 — Identity & Strong Auth**: Identity schema (`workforce`), `InitialCreate` migration, JWT + rotated hashed refresh tokens, lockout, rate limiting, `auth/me`, admin user creation/deactivation, login UI, auth tests.
+2. **Phase 1 — Identity & Strong Auth (Done)**: Identity schema (`workforce`), `InitialCreate` migration applied to Supabase, JWT + rotated hashed refresh tokens, lockout, rate limiting, `auth/me`, admin user creation/deactivation, Construction & Workforce login/admin/security UI, and auth unit + integration tests.
 3. **Phase 2 — Company & Workforce**: Companies, departments, employees, teams, memberships, role-restricted CRUD + UI.
 4. **Phase 3 — Projects, Clients & Milestones**: Clients, projects, unique project codes, project members, milestones, resource-level authorization.
 5. **Phase 4 — Tasks & Approvals**: Tasks, eligible-member assignment, status transition rules, comments, status history, overdue calculation.

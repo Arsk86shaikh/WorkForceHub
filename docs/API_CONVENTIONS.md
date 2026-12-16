@@ -12,9 +12,12 @@
 - **Pagination & Sorting**: Use `page` / `pageSize` (bounded maximum page size) and explicit whitelisted sort fields on list endpoints.
 - **Timestamps**: Use UTC ISO 8601 timestamps across all API payloads; convert to company timezone for display.
 
-## Planned Phase 1 Strong Auth Endpoints
-- `POST /api/v1/auth/login` — Authenticate credentials, enforce lockout/active status, issue short-lived JWT + hashed refresh token.
-- `POST /api/v1/auth/refresh` — Validate hashed refresh token, rotate token pair, detect reuse, and issue new JWT + refresh token.
-- `POST /api/v1/auth/logout` — Revoke active refresh token(s).
-- `GET /api/v1/auth/me` — Return authenticated user profile and roles (`401` if unauthenticated/expired/inactive).
-- `POST /api/v1/auth/register` (Admin-only) / password management endpoints (`change-password`, `reset-password`, activation/deactivation).
+## Implemented Phase 1 Strong Auth Endpoints
+- `GET /api/v1/auth/setup-status` — Reports whether initial `CompanyAdmin` bootstrap is required (`requiresInitialAdmin`).
+- `POST /api/v1/auth/bootstrap-admin` — Creates the very first `CompanyAdmin` when no users exist (`409` once initialized, rate-limited).
+- `POST /api/v1/auth/login` — Authenticates credentials, enforces lockout (`5` failures / `15` min) & `IsActive`, issues 15-min JWT + rotated hashed refresh token + `HttpOnly` cookie (rate-limited).
+- `POST /api/v1/auth/refresh` — Validates SHA-256 hashed refresh token (body or `HttpOnly` cookie), rotates pair, detects token reuse and revokes all active sessions (rate-limited).
+- `POST /api/v1/auth/logout` — Revokes active refresh token(s) and clears `HttpOnly` cookie (`204 No Content`).
+- `GET /api/v1/auth/me` — Returns authenticated active user profile and roles (`401` if unauthenticated, expired, or deactivated).
+- `POST /api/v1/auth/change-password` — Validates current password, updates password, and revokes all active refresh tokens (`204 No Content`).
+- `GET /api/v1/auth/users`, `POST /api/v1/auth/users`, `PATCH /api/v1/auth/users/{id}/status` — `CompanyAdmin`-only (`403` for non-admin roles) paginated user listing, provisioning across all 5 blueprint roles, and immediate account activation/deactivation.

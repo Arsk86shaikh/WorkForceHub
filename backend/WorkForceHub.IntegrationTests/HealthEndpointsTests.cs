@@ -3,11 +3,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using WorkForceHub.Application.DTOs;
 using WorkForceHub.Application.Interfaces;
+using WorkForceHub.Infrastructure.Persistence;
 
 namespace WorkForceHub.IntegrationTests;
 
@@ -82,6 +85,8 @@ public sealed class HealthEndpointsTests
 
     private static WebApplicationFactory<Program> CreateFactory(IDatabaseHealthChecker checker)
     {
+        var dbName = $"health-test-{Guid.NewGuid():N}";
+
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Production");
@@ -89,12 +94,18 @@ public sealed class HealthEndpointsTests
             {
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:DefaultConnection"] = string.Empty,
+                    ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=health_stub",
+                    ["Jwt:SigningKey"] = "IntegrationTestSigningKey_MustBeAtLeast32Chars!",
                     ["Frontend:Origin"] = "http://localhost:5173"
                 });
             });
             builder.ConfigureServices(services =>
             {
+                services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();
+                services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
+                services.AddDbContext<ApplicationDbContext>(options =>
+                    options.UseInMemoryDatabase(dbName));
+
                 services.RemoveAll<IDatabaseHealthChecker>();
                 services.AddSingleton(checker);
             });

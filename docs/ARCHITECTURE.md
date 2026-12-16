@@ -17,6 +17,6 @@
 
 ## Implementation Status
 
-- **Phase 0 (Completed)**: Solution scaffold, Tailwind v4 + React Query + Axios shell, `GET /health`, `GET /api/health`, `GET /health/ready`, `CorrelationIdMiddleware`, `GlobalExceptionHandler`, Serilog, CORS, Swagger, configuration templates, and integration tests.
-- **Phase 1 (Next)**: ASP.NET Core Identity, `workforce` schema `ApplicationDbContext`, `InitialCreate` EF migration, strong auth (JWT + hashed refresh token rotation/revocation + lockout + rate limiting), login/session UI, and auth tests.
+- **Phase 0 (Completed)**: Solution scaffold, Tailwind v4 + React Query + Axios shell, `GET /health`, `GET /api/health`, `GET /health/ready`, `CorrelationIdMiddleware`, `GlobalExceptionHandler`, Serilog, CORS, Swagger, configuration templates, and baseline integration tests.
+- **Phase 1 (Completed)**: ASP.NET Core Identity (`ApplicationUser`, `ApplicationRole`), `workforce` schema `ApplicationDbContext` with lowercase `snake_case` naming, `InitialCreate` EF Core migration applied to Supabase (`workforcehub-dev`), short-lived JWTs + SHA-256 hashed refresh token rotation/reuse detection, account lockout, fixed-window rate limiting, auth & admin user-provisioning endpoints, upgraded Construction & Workforce React UI, and unit + integration test suites.
 - **Phases 2–8**: Company/Workforce -> Projects/Milestones -> Tasks/Approvals -> Attendance/Leave -> SignalR/Private Storage -> Reporting -> Hardening/Client Portal/Expenses.

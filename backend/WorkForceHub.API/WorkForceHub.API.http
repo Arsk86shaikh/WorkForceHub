@@ -9,3 +9,8 @@ GET {{WorkForceHub.API_HostAddress}}/health/ready
 Accept: application/json
 
 ###
+
+GET {{WorkForceHub.API_HostAddress}}/api/v1/auth/setup-status
+Accept: application/json
+
+###
