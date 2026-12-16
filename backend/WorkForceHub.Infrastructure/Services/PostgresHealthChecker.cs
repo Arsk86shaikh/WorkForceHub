@@ -1,0 +1,55 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using WorkForceHub.Application.Interfaces;
+
+namespace WorkForceHub.Infrastructure.Services;
+
+/// <summary>
+/// Performs a lightweight PostgreSQL connectivity probe without leaking connection details.
+/// </summary>
+public sealed class PostgresHealthChecker(
+    IConfiguration configuration,
+    ILogger<PostgresHealthChecker> logger) : IDatabaseHealthChecker
+{
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+
+    public async Task<DatabaseHealthState> CheckAsync(CancellationToken cancellationToken)
+    {
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return DatabaseHealthState.NotConfigured;
+        }
+
+        try
+        {
+            var builder = new NpgsqlConnectionStringBuilder(connectionString);
+            if (builder.Timeout <= 0 || builder.Timeout > 5)
+            {
+                builder.Timeout = 5;
+            }
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(ProbeTimeout);
+
+            await using var connection = new NpgsqlConnection(builder.ConnectionString);
+            await connection.OpenAsync(cts.Token);
+
+            await using var command = new NpgsqlCommand("SELECT 1;", connection);
+            await command.ExecuteScalarAsync(cts.Token);
+
+            return DatabaseHealthState.Connected;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Log only exception type/SQL state, never connection string or credentials.
+            logger.LogWarning("Database health check failed ({ExceptionType}).", ex.GetType().Name);
+            return DatabaseHealthState.Unreachable;
+        }
+    }
+}

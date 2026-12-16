@@ -1,6 +1,11 @@
 @WorkForceHub.API_HostAddress = http://localhost:5111
 
-GET {{WorkForceHub.API_HostAddress}}/weatherforecast/
+GET {{WorkForceHub.API_HostAddress}}/health
+Accept: application/json
+
+###
+
+GET {{WorkForceHub.API_HostAddress}}/health/ready
 Accept: application/json
 
 ###

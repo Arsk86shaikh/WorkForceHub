@@ -18,4 +18,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\WorkForceHub.Domain\WorkForceHub.Domain.csproj" />
+    <ProjectReference Include="..\WorkForceHub.Application\WorkForceHub.Application.csproj" />
+  </ItemGroup>
+
 </Project>
