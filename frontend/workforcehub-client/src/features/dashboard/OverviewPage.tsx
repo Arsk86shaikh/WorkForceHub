@@ -1,61 +1,58 @@
 import { useQuery } from '@tanstack/react-query';
 import {
-  Building2,
+  Activity,
+  ArrowRight,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
-  Clock,
-  Database,
   FolderKanban,
-  HardHat,
-  KeyRound,
   ShieldCheck,
-  UserCheck,
   Users,
-  Wrench,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { APP_ROLES, ROLE_META, type AppRole } from '../../types/auth';
+import { Badge, type BadgeVariant } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Card, CardHeader } from '../../components/ui/Card';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { StatCard } from '../../components/ui/StatCard';
+import { ErrorState, LoadingState } from '../../components/ui/StateViews';
+import {
+  ATTENDANCE_ANALYTICS,
+  RECENT_ACTIVITY,
+  SAMPLE_PROJECTS,
+  SAMPLE_TASKS,
+  SAMPLE_WORKERS,
+  TASK_COMPLETION_WEEKLY,
+  type ProjectStatus,
+} from '../../data/workforceSampleData';
+import { ROLE_META, type AppRole } from '../../types/auth';
+import { parseApiError } from '../../utils/errorParser';
 import { authApi } from '../auth/authApi';
 import { useAuth } from '../auth/useAuth';
 
-const ROLE_DASHBOARD_TITLE: Record<AppRole, { title: string; subtitle: string }> = {
-  CompanyAdmin: {
-    title: 'Company Admin Command Dashboard',
-    subtitle: 'Organization governance, role provisioning, account lifecycle, and security oversight.',
-  },
-  ProjectManager: {
-    title: 'Project Manager Operations Dashboard',
-    subtitle: 'Project delivery scope, milestone readiness, member allocation, and task reviews.',
-  },
-  Supervisor: {
-    title: 'Supervisor / Team Lead Field Dashboard',
-    subtitle: 'Crew coordination, task distribution, progress tracking, and team attendance scope.',
-  },
-  Worker: {
-    title: 'Worker / Employee Field Dashboard',
-    subtitle: 'Your authorized project scope, assigned site tasks, attendance, and leave access.',
-  },
-  Client: {
-    title: 'Client Project Visibility Portal',
-    subtitle: 'Controlled access strictly to explicitly linked projects, milestones, and approved updates.',
-  },
-};
+  const PROJECT_STATUS_BADGE: Record<ProjectStatus, BadgeVariant> = {
+    Active: 'teal',
+    Planning: 'info',
+    'On Hold': 'warning',
+    Completed: 'success',
+  };
 
 export function OverviewPage() {
-  const { user, health, accessTokenExpiresAtUtc } = useAuth();
+  const { user } = useAuth();
   const primaryRole = (user?.roles[0] ?? 'Worker') as AppRole;
   const roleMeta = ROLE_META[primaryRole] ?? ROLE_META.Worker;
-  const roleCopy = ROLE_DASHBOARD_TITLE[primaryRole] ?? ROLE_DASHBOARD_TITLE.Worker;
   const isAdmin = user?.roles.includes('CompanyAdmin') ?? false;
+  const isClient = primaryRole === 'Client';
 
   const summaryQuery = useQuery({
     queryKey: ['dashboard-summary', user?.id],
@@ -63,245 +60,325 @@ export function OverviewPage() {
     enabled: Boolean(user),
   });
 
+  const activeProjects = SAMPLE_PROJECTS.filter((p) => p.status === 'Active');
+  const visibleProjects = isClient ? activeProjects.slice(0, 2) : activeProjects;
+  const completedTasks = SAMPLE_TASKS.filter((t) => t.status === 'Completed').length;
+  const taskCompletionPct = Math.round((completedTasks / SAMPLE_TASKS.length) * 100);
+  const onSiteCount = SAMPLE_WORKERS.filter(
+    (w) => w.availability === 'On Site' || w.availability === 'Assigned',
+  ).length;
+  const upcomingDeadlines = SAMPLE_TASKS.filter((t) => t.status !== 'Completed')
+    .slice()
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
   const adminMetrics = summaryQuery.data?.adminMetrics ?? null;
-  const chartData =
-    adminMetrics?.usersByRole.map((entry) => ({
-      role: ROLE_META[entry.role as AppRole]?.label ?? entry.role,
-      count: entry.count,
-    })) ?? [];
 
   return (
     <div className="space-y-6">
-      <section className="bg-blueprint-grid rounded-2xl border border-slate-800 bg-slate-900 p-6 text-white shadow-sm sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/15 px-3 py-1 text-xs font-medium text-amber-300">
-              {primaryRole === 'CompanyAdmin' && <ShieldCheck className="h-3.5 w-3.5" />}
-              {primaryRole === 'ProjectManager' && <FolderKanban className="h-3.5 w-3.5" />}
-              {primaryRole === 'Supervisor' && <HardHat className="h-3.5 w-3.5" />}
-              {primaryRole === 'Worker' && <Wrench className="h-3.5 w-3.5" />}
-              {primaryRole === 'Client' && <Building2 className="h-3.5 w-3.5" />}
-              {roleMeta.label} View
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              {roleCopy.title}
-            </h1>
-            <p className="max-w-2xl text-sm text-slate-300">
-              Signed in as <span className="font-semibold text-white">{user?.fullName}</span> —{' '}
-              {roleCopy.subtitle}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {isAdmin && (
-              <Link
-                to="/users"
-                className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
-              >
-                <Users className="h-4 w-4" />
-                Provision &amp; Manage Users
-              </Link>
+            <PageHeader
+              title={`${roleMeta.label} Dashboard`}
+              description={`Signed in as ${user?.fullName ?? 'Member'} — ${roleMeta.scope}`}
+              actions={
+                <>
+                  {isAdmin && (
+                      <Link to="/users">
+                        <Button variant="primary" size="sm">
+                          <Users className="h-3.5 w-3.5" />
+                          Manage User Accounts
+                        </Button>
+                      </Link>
             )}
-            <Link
-              to="/security"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-700"
-            >
-              <KeyRound className="h-4 w-4" />
-              Password &amp; Sessions
-            </Link>
-          </div>
-        </div>
-      </section>
+                        <Link to="/projects">
+                          <Button variant="secondary" size="sm">
+                            View Projects
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+          </>
+              }
+            />
 
-            {isAdmin && adminMetrics ? (
-              <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                    <span>Total Workforce Accounts</span>
-                    <Users className="h-4 w-4 text-amber-600" />
-                  </div>
-                  <div className="tabular-nums mt-2 text-2xl font-bold text-slate-900">
-                    {adminMetrics.totalUsers}
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500">Live count from `workforce.asp_net_users`</p>
-                </div>
+            {summaryQuery.isLoading ? (
+              <LoadingState message="Loading live session and role summary..." />
+            ) : summaryQuery.isError ? (
+              <ErrorState
+                title="Could not fetch live summary"
+                message={parseApiError(summaryQuery.error).detail}
+                onRetry={() => void summaryQuery.refetch()}
+              />
+            ) : null}
 
-                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                    <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                      <span>Active Accounts</span>
-                      <UserCheck className="h-4 w-4 text-emerald-600" />
-                    </div>
-                    <div className="tabular-nums mt-2 text-2xl font-bold text-emerald-700">
-                      {adminMetrics.activeUsers}
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {adminMetrics.deactivatedUsers} deactivated
-                    </p>
-                  </div>
+            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <StatCard
+                label={isClient ? 'Linked Projects' : 'Active Projects'}
+                value={visibleProjects.length}
+                helper={isClient ? 'Explicitly shared with your client org' : 'Across civil, power & structural sites'}
+                icon={<FolderKanban className="h-4 w-4" />}
+                trend="On Track"
+                trendTone="positive"
+              />
 
-                    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                      <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                        <span>Your Active Sessions</span>
-                        <ShieldCheck className="h-4 w-4 text-sky-600" />
-                      </div>
-                      <div className="tabular-nums mt-2 text-2xl font-bold text-slate-900">
-                        {summaryQuery.data?.activeSessionCount ?? 1}
-                      </div>
-                      <p className="mt-1 text-xs text-slate-500">Rotated SHA-256 refresh tokens</p>
-                    </div>
+              {isAdmin && adminMetrics ? (
+                <StatCard
+                  label="Supabase User Accounts"
+                  value={adminMetrics.totalUsers}
+                  helper={`${adminMetrics.activeUsers} active · ${adminMetrics.deactivatedUsers} deactivated`}
+                  icon={<ShieldCheck className="h-4 w-4" />}
+                  trend="Live DB"
+                  trendTone="positive"
+                />
+              ) : (
+                <StatCard
+                  label={isClient ? 'Shared Milestones' : 'Assigned Workforce'}
+                  value={isClient ? 6 : `${onSiteCount}/${SAMPLE_WORKERS.length}`}
+                  helper={isClient ? '2 completing this month' : 'Active on-site & allocated staff'}
+                  icon={<Users className="h-4 w-4" />}
+                  trend={isClient ? 'Current' : '88% Utilized'}
+                  trendTone="neutral"
+                />
+              )}
 
-                      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                        <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                          <span>Supabase PostgreSQL</span>
-                          <Database className="h-4 w-4 text-amber-600" />
-                        </div>
-                        <div className="mt-2 flex items-center gap-2 text-xl font-bold text-slate-900">
-                          <span
-                            className={`h-2.5 w-2.5 rounded-full ${health?.database === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
-                              }`}
-                          />
-                          {health?.database ?? summaryQuery.data?.databaseStatus ?? 'connected'}
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500">EF Core `workforce` schema</p>
-                      </div>
-                  </section>
-                  ) : (
-                  <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                      <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                        <span>Assigned Role</span>
-                        <ShieldCheck className="h-4 w-4 text-amber-600" />
-                      </div>
-                      <div className="mt-2 text-lg font-bold text-slate-900">{roleMeta.label}</div>
-                      <p className="mt-1 text-xs text-slate-500">Enforced server-side via JWT claims</p>
-                    </div>
+              <StatCard
+                label="Task Completion"
+                value={`${taskCompletionPct}%`}
+                helper={`${completedTasks} of ${SAMPLE_TASKS.length} tracked field tasks`}
+                icon={<ClipboardCheck className="h-4 w-4" />}
+                trend="1 Overdue"
+                trendTone="warning"
+              />
 
-                        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                            <span>Active Refresh Sessions</span>
-                            <ClipboardCheck className="h-4 w-4 text-sky-600" />
-                          </div>
-                          <div className="tabular-nums mt-2 text-2xl font-bold text-slate-900">
-                            {summaryQuery.data?.activeSessionCount ?? 1}
-                          </div>
-                          <p className="mt-1 text-xs text-slate-500">Revocable from Account Security</p>
-                        </div>
+              <StatCard
+                label={isClient ? 'Active Sessions' : 'Attendance Rate'}
+                value={isClient ? summaryQuery.data?.activeSessionCount ?? 1 : '94.2%'}
+                helper={
+                  isClient
+                    ? 'Rotated JWT / refresh sessions'
+                    : `${summaryQuery.data?.activeSessionCount ?? 1} active auth session(s)`
+                }
+                icon={<CheckCircle2 className="h-4 w-4" />}
+                trend="Verified"
+                trendTone="positive"
+              />
+            </section>
 
-                          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                              <span>Access Token Expiry</span>
-                              <Clock className="h-4 w-4 text-amber-600" />
-                            </div>
-                            <div className="tabular-nums mt-2 text-lg font-bold text-slate-900">
-                              {accessTokenExpiresAtUtc
-                                ? new Date(accessTokenExpiresAtUtc).toLocaleTimeString()
-                                : 'Active'}
-                            </div>
-                            <p className="mt-1 text-xs text-slate-500">Auto-refreshed silently via HttpOnly cookie</p>
-                          </div>
-
-                            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-                              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                                <span>Supabase Database</span>
-                                <Database className="h-4 w-4 text-emerald-600" />
+                    <section className="grid gap-6 lg:grid-cols-12">
+                      <Card className="lg:col-span-7">
+                        <CardHeader
+                          title={isClient ? 'Shared Client Projects' : 'Active Projects'}
+                          description="Current status, lead manager, and completion progress"
+                          action={
+                            <Link
+                              to="/projects"
+                              className="text-xs font-medium text-[#0D9488] hover:text-[#0F766E]"
+                            >
+                              Open Projects →
+                            </Link>
+                          }
+                        />
+                        <div className="divide-y divide-[#E2E8F0]">
+                          {visibleProjects.map((project) => (
+                            <div key={project.id} className="px-5 py-3.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <span className="tabular-nums text-xs font-semibold text-[#0D9488]">
+                                    {project.code}
+                                  </span>
+                                  <h3 className="text-sm font-semibold text-[#172B4D]">{project.name}</h3>
+                                  <p className="text-xs text-[#64748B]">
+                                    {project.client} · PM: {project.manager} · {project.location}
+                                  </p>
+                                </div>
+                                  <Badge variant={PROJECT_STATUS_BADGE[project.status]} dot>
+                                    {project.status}
+                                  </Badge>
+                                </div>
+                                <div className="mt-3 flex items-center gap-3">
+                                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
+                                    <div
+                                      className="h-full rounded-full bg-[#0D9488]"
+                                      style={{ width: `${project.progress}%` }}
+                                    />
+                                  </div>
+                                  <span className="tabular-nums text-xs font-semibold text-[#172B4D]">
+                                    {project.progress}%
+                                  </span>
+                                </div>
                               </div>
-                              <div className="mt-2 text-lg font-bold text-emerald-700">
-                                {health?.database ?? summaryQuery.data?.databaseStatus ?? 'connected'}
+            ))}
+                            </div>
+        </Card>
+
+                          <Card className="lg:col-span-5">
+                            <CardHeader
+                              title="Workforce Overview"
+                              description={
+                                isAdmin && adminMetrics
+                                  ? 'Live Identity role counts + site availability'
+                                  : 'Current crew distribution across site operations'
+                              }
+                              action={
+                                !isClient && (
+                                  <Link
+                                    to="/workforce"
+                                    className="text-xs font-medium text-[#0D9488] hover:text-[#0F766E]"
+                                  >
+                                    Directory →
+                                  </Link>
+                                )
+                              }
+                            />
+                            <div className="space-y-3 p-5">
+                              {isAdmin && adminMetrics ? (
+                                <div className="space-y-2 border-b border-[#E2E8F0] pb-4">
+                                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                                    Live Supabase Accounts by Role
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    {adminMetrics.usersByRole.map((item) => (
+                    <div
+                      key={item.role}
+                      className="flex items-center justify-between rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs"
+                    >
+                      <span className="text-[#64748B]">
+                        {ROLE_META[item.role as AppRole]?.label ?? item.role}
+                      </span>
+                      <span className="tabular-nums font-semibold text-[#172B4D]">
+                        {item.count}
+                      </span>
+                    </div>
+                  ))}
+                                </div>
+              </div>
+            ) : null}
+
+                              <div className="space-y-2.5">
+                                {(['On Site', 'Assigned', 'Available', 'On Leave'] as const).map((status) => {
+                                  const count = SAMPLE_WORKERS.filter((w) => w.availability === status).length;
+                                  const pct = Math.round((count / SAMPLE_WORKERS.length) * 100);
+                                  return (
+                                    <div key={status}>
+                                      <div className="flex justify-between text-xs">
+                                        <span className="font-medium text-[#172B4D]">{status}</span>
+                                        <span className="tabular-nums text-[#64748B]">
+                                          {count} workers ({pct}%)
+                                        </span>
+                                      </div>
+                                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
+                                      <div
+                                        className={`h-full rounded-full ${status === 'On Leave' ? 'bg-amber-500' : 'bg-[#142D4E]'
+                                          }`}
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                  );
+              })}
                               </div>
-                              <p className="mt-1 text-xs text-slate-500">Resource-level authorization active</p>
                             </div>
-                            </section>
-      )}
-
-                            <div className="grid gap-6 lg:grid-cols-12">
-                              <section
-                                className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-xs ${isAdmin && chartData.length > 0 ? 'lg:col-span-6' : 'lg:col-span-12'
-                                  }`}
-                              >
-                                <h2 className="text-base font-bold text-slate-900">
-                                  Your Authorized Role Capabilities ({roleMeta.label})
-                                </h2>
-                                <p className="mt-1 text-xs text-slate-500">
-                                  Returned dynamically by <code className="rounded bg-slate-100 px-1">GET /api/v1/dashboard/summary</code>.
-                                </p>
-
-                          <ul className="mt-4 space-y-2.5">
-                            {(summaryQuery.data?.capabilities ?? [roleMeta.scope]).map((cap) => (
-                              <li
-                                key={cap}
-                                className="flex items-start gap-2.5 rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700"
-                              >
-                                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                                <span>{cap}</span>
-                              </li>
-                            ))}
-                          </ul>
-
-                          {!isAdmin && (
-                            <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900">
-                              <span className="font-semibold">Isolation policy:</span> Internal company user
-                              counts and administrative directories are restricted strictly to{' '}
-                              <code className="rounded bg-sky-100 px-1">CompanyAdmin</code>.
-                            </div>
-                          )}
+                          </Card>
                         </section>
 
-                        {isAdmin && chartData.length > 0 && (
-                          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-6">
-                            <h2 className="text-base font-bold text-slate-900">Accounts by Workforce Role</h2>
-                            <p className="mt-1 text-xs text-slate-500">
-                              Live role distribution across Supabase `workforce.asp_net_user_roles`.
-                            </p>
-                            <div className="mt-4 h-56 w-full">
-                              <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={chartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                                  <XAxis dataKey="role" tick={{ fontSize: 11, fill: '#475569' }} />
-                                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
-                                  <Tooltip />
-                                  <Bar dataKey="count" fill="#d97706" radius={[6, 6, 0, 0]} />
-                                </BarChart>
-                              </ResponsiveContainer>
-                            </div>
-                          </section>
-                        )}
-                      </div>
+                        {!isClient && (
+        <section className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader
+              title="Task Completion Metrics"
+              description="Planned vs completed field deliverables by week"
+            />
+            <div className="h-64 p-4">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={TASK_COMPLETION_WEEKLY} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="week" tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <YAxis tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Bar dataKey="planned" name="Planned" fill="#142D4E" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="completed" name="Completed" fill="#0D9488" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
 
-                      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-                        <h2 className="text-base font-bold text-slate-900">
-                          WorkForceHub Role Access Matrix
-                        </h2>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Every endpoint validates both role membership and project/resource ownership on the .NET server.
-                        </p>
+          <Card>
+            <CardHeader
+              title="Attendance Analytics"
+              description="Site crew check-ins, office attendance, and approved leave"
+            />
+            <div className="h-64 p-4">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={ATTENDANCE_ANALYTICS} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <YAxis tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Bar dataKey="onSite" name="On Site" fill="#0D9488" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="present" name="Office / Yard" fill="#142D4E" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="onLeave" name="On Leave" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+        </section>
+      )}
 
-                        <div className="mt-4 divide-y divide-slate-100">
-                          {APP_ROLES.map((role) => {
-                            const meta = ROLE_META[role];
-                            const isAssigned = user?.roles.includes(role) ?? false;
-                            return (
-                              <div
-                                key={role}
-                                className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center"
-                              >
-                                <div className="flex items-center gap-3">
-                                  <span
-                                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.badgeClass}`}
-                                  >
-                                    {meta.label}
-                                  </span>
-                                  {isAssigned && (
-                                    <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
-                                      Active Session
-                                    </span>
-                                  )}
+                        <section className="grid gap-6 lg:grid-cols-12">
+                          <Card className="lg:col-span-6">
+                            <CardHeader
+                              title="Recent Activity"
+                              description="Operational updates and security events"
+                              action={<Activity className="h-4 w-4 text-[#64748B]" />}
+                            />
+                            <div className="divide-y divide-[#E2E8F0]">
+                              {RECENT_ACTIVITY.map((item) => (
+                                <div key={item.id} className="flex items-start justify-between gap-3 px-5 py-3 text-xs">
+                                  <div>
+                                    <span className="font-semibold text-[#172B4D]">{item.actor}</span>{' '}
+                                    <span className="text-[#64748B]">{item.action}</span>{' '}
+                                    <span className="font-medium text-[#0D9488]">{item.target}</span>
+                                  </div>
+                                  <span className="shrink-0 text-[11px] text-[#64748B]">{item.time}</span>
                                 </div>
-                                <p className="text-xs text-slate-600 sm:max-w-xl sm:text-right">{meta.scope}</p>
-                              </div>
-                            );
-                          })}
+                              ))}
+                            </div>
+                          </Card>
+
+                  <Card className="lg:col-span-6">
+                    <CardHeader
+                      title="Upcoming Deadlines"
+                      description="Prioritized deliverables and overdue alerts"
+                      action={<CalendarClock className="h-4 w-4 text-[#64748B]" />}
+                    />
+                    <div className="divide-y divide-[#E2E8F0]">
+                      {upcomingDeadlines.map((task) => (
+                        <div key={task.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="tabular-nums text-xs font-semibold text-[#64748B]">
+                                {task.code}
+                              </span>
+                              <span className="truncate text-xs font-semibold text-[#172B4D]">
+                                {task.title}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[#64748B]">
+                              {task.projectCode} · {task.assignee}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="tabular-nums text-xs text-[#64748B]">{task.dueDate}</span>
+                            {task.isOverdue ? (
+                              <Badge variant="danger">Overdue</Badge>
+                            ) : (
+                              <Badge variant="info">{task.status}</Badge>
+                            )}
+                          </div>
                         </div>
-                      </section>
+                      ))}
                     </div>
-                    );
+                  </Card>
+              </section>
+    </div>
+          );
 }

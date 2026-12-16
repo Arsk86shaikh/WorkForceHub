@@ -1,5 +1,6 @@
 import { ShieldAlert } from 'lucide-react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Card } from '../components/ui/Card';
 import { useAuth } from '../features/auth/useAuth';
 import type { AppRole } from '../types/auth';
 
@@ -13,10 +14,10 @@ export function ProtectedRoute({ requiredRoles }: ProtectedRouteProps) {
 
   if (isBootstrapping) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-200">
+      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] text-[#172B4D]">
         <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-amber-500 border-t-transparent" />
-          <p className="text-sm text-slate-400">Verifying workspace session...</p>
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#0D9488] border-t-transparent" />
+          <p className="text-sm text-[#64748B]">Verifying workspace session...</p>
         </div>
       </div>
     );
@@ -30,15 +31,15 @@ export function ProtectedRoute({ requiredRoles }: ProtectedRouteProps) {
     const hasRole = requiredRoles.some((role) => user.roles.includes(role));
     if (!hasRole) {
       return (
-        <div className="mx-auto max-w-lg rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-            <ShieldAlert className="h-6 w-6" />
+        <Card className="mx-auto max-w-lg p-8 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700">
+            <ShieldAlert className="h-5 w-5" />
           </div>
-          <h2 className="mt-4 text-lg font-semibold text-slate-900">Access Restricted</h2>
-          <p className="mt-2 text-sm text-slate-600">
-            Your role ({user.roles.join(', ')}) does not have permission to open this area.
+          <h2 className="mt-4 text-base font-semibold text-[#172B4D]">Access Restricted</h2>
+          <p className="mt-1.5 text-sm text-[#64748B]">
+            Your role ({user.roles.join(', ')}) does not have permission to open this module.
           </p>
-        </div>
+        </Card>
       );
     }
   }

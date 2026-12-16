@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, EyeOff, Plus, UserCheck, UserPlus, Users, UserX, X } from 'lucide-react';
+import { Eye, EyeOff, Plus, UserCheck, UserPlus, UserX, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { APP_ROLES, ROLE_META, type AppRole } from '../../types/auth';
 import { parseApiError, type ParsedApiError } from '../../utils/errorParser';
 import { authApi } from './authApi';
@@ -53,6 +57,7 @@ export function UserDirectoryPage() {
     mutationFn: authApi.createUser,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['auth-users'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       form.reset({ fullName: '', email: '', role: 'Worker', password: '' });
       setFormError(null);
       setDrawerOpen(false);
@@ -68,6 +73,7 @@ export function UserDirectoryPage() {
     onSuccess: async () => {
       setActionError(null);
       await queryClient.invalidateQueries({ queryKey: ['auth-users'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
     },
     onError: (err) => {
       setActionError(parseApiError(err, 'Could not update account status.'));
@@ -75,52 +81,47 @@ export function UserDirectoryPage() {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900">
-            <Users className="h-6 w-6 text-amber-600" />
-            Workforce Access Directory
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Provision Company Admin, Project Manager, Supervisor, Worker, and Client accounts
-            persisted in Supabase PostgreSQL.
+          <h2 className="text-base font-semibold text-[#172B4D]">
+            System User Accounts (Supabase Identity)
+          </h2>
+          <p className="mt-0.5 text-xs text-[#64748B]">
+            Provision accounts across all 5 roles and enforce immediate activation/deactivation.
           </p>
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="sm"
           onClick={() => {
             setFormError(null);
             setDrawerOpen(true);
           }}
-          className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-amber-700"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-3.5 w-3.5" />
           Provision Account
-        </button>
+        </Button>
       </div>
 
       {actionError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-        >
-          <span className="font-semibold">{actionError.title}:</span> {actionError.detail}
-        </div>
+        <ErrorState title={actionError.title} message={actionError.detail} />
       )}
 
       {drawerOpen && (
-        <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-            <div className="flex items-center gap-2.5">
-              <UserPlus className="h-5 w-5 text-amber-600" />
-              <h2 className="text-base font-bold text-slate-900">Provision New Workforce User</h2>
+        <Card className="border-[#0D9488]/40 p-5">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3.5">
+            <div className="flex items-center gap-2">
+              <UserPlus className="h-4 w-4 text-[#0D9488]" />
+              <h3 className="text-sm font-semibold text-[#172B4D]">
+                Provision New Workforce Account
+              </h3>
             </div>
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="rounded-md p-1 text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#172B4D]"
               aria-label="Close form"
             >
               <X className="h-4 w-4" />
@@ -130,12 +131,12 @@ export function UserDirectoryPage() {
           {formError && (
             <div
               role="alert"
-              className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+              className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
             >
               <div className="font-semibold">{formError.title}</div>
-              <div className="mt-0.5 text-xs">{formError.detail}</div>
+              <div className="mt-0.5">{formError.detail}</div>
               {formError.fieldErrors.length > 0 && (
-                <ul className="mt-2 list-disc pl-4 text-xs">
+                <ul className="mt-1.5 list-disc pl-4">
                   {formError.fieldErrors.map((e) => (
                     <li key={e}>{e}</li>
                   ))}
@@ -146,14 +147,11 @@ export function UserDirectoryPage() {
 
           <form
             onSubmit={form.handleSubmit((values) => createMutation.mutate(values))}
-            className="mt-5 grid gap-4 sm:grid-cols-2"
+            className="mt-4 grid gap-4 sm:grid-cols-2"
             noValidate
           >
             <div>
-              <label
-                htmlFor="user-fullName"
-                className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
-              >
+              <label htmlFor="user-fullName" className="block text-xs font-semibold text-[#172B4D]">
                 Full Name
               </label>
               <input
@@ -161,20 +159,17 @@ export function UserDirectoryPage() {
                 type="text"
                 placeholder="e.g. Priya Deshmukh"
                 {...form.register('fullName')}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
               />
               {form.formState.errors.fullName && (
-                <p className="mt-1 text-xs text-rose-600">
+                <p className="mt-1 text-xs text-rose-700">
                   {form.formState.errors.fullName.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label
-                htmlFor="user-email"
-                className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
-              >
+              <label htmlFor="user-email" className="block text-xs font-semibold text-[#172B4D]">
                 Work Email
               </label>
               <input
@@ -182,26 +177,23 @@ export function UserDirectoryPage() {
                 type="email"
                 placeholder="priya@company.com"
                 {...form.register('email')}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
               />
               {form.formState.errors.email && (
-                <p className="mt-1 text-xs text-rose-600">
+                <p className="mt-1 text-xs text-rose-700">
                   {form.formState.errors.email.message}
                 </p>
               )}
             </div>
 
             <div>
-              <label
-                htmlFor="user-role"
-                className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
-              >
+              <label htmlFor="user-role" className="block text-xs font-semibold text-[#172B4D]">
                 Assigned Role
               </label>
               <select
                 id="user-role"
                 {...form.register('role')}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
               >
                 {APP_ROLES.map((role) => (
                   <option key={role} value={role}>
@@ -212,143 +204,132 @@ export function UserDirectoryPage() {
             </div>
 
             <div>
-              <label
-                htmlFor="user-password"
-                className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
-              >
+              <label htmlFor="user-password" className="block text-xs font-semibold text-[#172B4D]">
                 Temporary Password
               </label>
-              <div className="relative mt-1.5">
+              <div className="relative mt-1">
                 <input
                   id="user-password"
                   type={showPassword ? 'text' : 'password'}
                   placeholder="10+ chars, upper, lower, digit, symbol"
                   {...form.register('password')}
-                  className="w-full rounded-lg border border-slate-300 py-2 pr-10 pl-3.5 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                  className="w-full rounded-lg border border-[#E2E8F0] py-2 pr-10 pl-3 text-sm outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-2.5 flex items-center text-slate-400 hover:text-slate-700"
+                  className="absolute inset-y-0 right-2.5 flex items-center text-[#64748B] hover:text-[#172B4D]"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
               {form.formState.errors.password && (
-                <p className="mt-1 text-xs text-rose-600">
+                <p className="mt-1 text-xs text-rose-700">
                   {form.formState.errors.password.message}
                 </p>
               )}
             </div>
 
             <div className="flex justify-end gap-2 sm:col-span-2">
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
+              <Button variant="secondary" size="sm" onClick={() => setDrawerOpen(false)}>
                 Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={createMutation.isPending}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-              >
+              </Button>
+              <Button type="submit" variant="primary" size="sm" disabled={createMutation.isPending}>
                 {createMutation.isPending ? 'Creating...' : 'Create User'}
-              </button>
+              </Button>
             </div>
           </form>
-        </section>
+        </Card>
       )}
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        {usersQuery.isLoading ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            Loading workforce accounts...
-          </div>
-        ) : usersQuery.isError ? (
-          <div className="p-8 text-center text-sm text-rose-600">
-            {parseApiError(usersQuery.error, 'Could not load users.').detail}
-          </div>
-        ) : !usersQuery.data?.items.length ? (
-          <div className="p-8 text-center text-sm text-slate-500">No users found.</div>
-        ) : (
+      {usersQuery.isLoading ? (
+        <LoadingState message="Loading Supabase workforce accounts..." />
+      ) : usersQuery.isError ? (
+        <ErrorState
+          message={parseApiError(usersQuery.error, 'Could not load users.').detail}
+          onRetry={() => void usersQuery.refetch()}
+        />
+      ) : !usersQuery.data?.items.length ? (
+        <EmptyState
+          title="No user accounts found"
+          description="Provision your first employee, manager, supervisor, or client account above."
+        />
+      ) : (
+        <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#64748B]">
                 <tr>
-                  <th className="px-5 py-3.5">Member</th>
-                  <th className="px-5 py-3.5">Role</th>
-                  <th className="px-5 py-3.5">Status</th>
-                  <th className="px-5 py-3.5">Last Sign-In</th>
-                  <th className="px-5 py-3.5 text-right">Access</th>
+                  <th className="px-5 py-3">Member</th>
+                  <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Last Sign-In</th>
+                  <th className="px-4 py-3 text-right">Access</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#E2E8F0]">
                 {usersQuery.data.items.map((account) => {
                   const role = (account.roles[0] ?? 'Worker') as AppRole;
                   const meta = ROLE_META[role] ?? ROLE_META.Worker;
                   const isSelf = account.id === currentUser?.id;
 
                   return (
-                    <tr key={account.id} className="hover:bg-slate-50/70">
+                    <tr key={account.id} className="hover:bg-[#F8FAFC]">
                       <td className="px-5 py-3.5">
-                        <div className="font-semibold text-slate-900">{account.fullName}</div>
-                        <div className="text-xs text-slate-500">{account.email}</div>
+                        <div className="font-semibold text-[#172B4D]">{account.fullName}</div>
+                        <div className="text-xs text-[#64748B]">{account.email}</div>
                       </td>
-                      <td className="px-5 py-3.5">
+                      <td className="px-4 py-3.5">
                         <span
-                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.badgeClass}`}
+                          className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}
                         >
                           {meta.label}
                         </span>
                       </td>
-                      <td className="px-5 py-3.5">
+                      <td className="px-4 py-3.5">
                         {account.isActive ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          <Badge variant="success" dot>
                             Active
-                          </span>
+                          </Badge>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
-                            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                          <Badge variant="danger" dot>
                             Deactivated
-                          </span>
+                          </Badge>
                         )}
                       </td>
-                      <td className="tabular-nums px-5 py-3.5 text-xs text-slate-600">
+                      <td className="tabular-nums px-4 py-3.5 text-xs text-[#64748B]">
                         {account.lastLoginAtUtc
                           ? new Date(account.lastLoginAtUtc).toLocaleString()
                           : 'Never'}
                       </td>
-                      <td className="px-5 py-3.5 text-right">
+                      <td className="px-4 py-3.5 text-right">
                         {isSelf ? (
-                          <span className="text-xs text-slate-400">Current Admin</span>
+                          <span className="text-xs text-[#64748B]">Current Admin</span>
                         ) : account.isActive ? (
-                          <button
-                            type="button"
+                          <Button
+                            variant="danger"
+                            size="sm"
                             disabled={statusMutation.isPending}
                             onClick={() =>
                               statusMutation.mutate({ id: account.id, isActive: false })
                             }
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                           >
                             <UserX className="h-3.5 w-3.5" />
                             Deactivate
-                          </button>
+                          </Button>
                         ) : (
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             disabled={statusMutation.isPending}
                             onClick={() =>
                               statusMutation.mutate({ id: account.id, isActive: true })
                             }
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
                           >
-                            <UserCheck className="h-3.5 w-3.5" />
+                            <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
                             Activate
-                          </button>
+                          </Button>
                         )}
                       </td>
                     </tr>
@@ -357,35 +338,35 @@ export function UserDirectoryPage() {
               </tbody>
             </table>
           </div>
-        )}
 
-        {usersQuery.data && usersQuery.data.totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-xs text-slate-600">
-            <span>
-              Page {usersQuery.data.page} of {usersQuery.data.totalPages} (
-              {usersQuery.data.totalCount} total)
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="rounded border border-slate-300 px-2.5 py-1 font-medium hover:bg-slate-50 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= usersQuery.data.totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="rounded border border-slate-300 px-2.5 py-1 font-medium hover:bg-slate-50 disabled:opacity-40"
-              >
-                Next
-              </button>
+          {usersQuery.data.totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-[#E2E8F0] px-5 py-3 text-xs text-[#64748B]">
+              <span>
+                Page {usersQuery.data.page} of {usersQuery.data.totalPages} (
+                {usersQuery.data.totalCount} total)
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={page >= usersQuery.data.totalPages}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

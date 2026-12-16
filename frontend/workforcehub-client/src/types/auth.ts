@@ -19,28 +19,28 @@ export const ROLE_META: Record<
 > = {
   CompanyAdmin: {
     label: 'Company Admin',
-    scope: 'Full company configuration, user provisioning, departments, all projects & audit oversight',
-    badgeClass: 'border-amber-300 bg-amber-50 text-amber-800',
+    scope: 'Company configuration, user provisioning, departments, all projects & audit oversight',
+    badgeClass: 'border-[#142D4E]/25 bg-[#142D4E]/10 text-[#142D4E]',
   },
   ProjectManager: {
     label: 'Project Manager',
     scope: 'Managed projects, member rosters, milestones, task approvals & project reports',
-    badgeClass: 'border-sky-300 bg-sky-50 text-sky-800',
+    badgeClass: 'border-[#0D9488]/30 bg-[#0D9488]/10 text-[#0F766E]',
   },
   Supervisor: {
     label: 'Supervisor / Team Lead',
     scope: 'Assigned crews, task distribution, field progress & team attendance review',
-    badgeClass: 'border-indigo-300 bg-indigo-50 text-indigo-800',
+    badgeClass: 'border-sky-200 bg-sky-50 text-sky-700',
   },
   Worker: {
     label: 'Worker / Employee',
     scope: 'Own profile, authorized projects, assigned tasks, attendance check-in & leave requests',
-    badgeClass: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+    badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-700',
   },
   Client: {
     label: 'Client',
     scope: 'Read-only or milestone-approval access strictly to explicitly linked client projects',
-    badgeClass: 'border-slate-300 bg-slate-100 text-slate-700',
+    badgeClass: 'border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]',
   },
 };
 
