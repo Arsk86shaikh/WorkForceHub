@@ -2,6 +2,7 @@ using Serilog;
 using WorkForceHub.API.Extensions;
 using WorkForceHub.API.Middleware;
 using WorkForceHub.Infrastructure;
+using WorkForceHub.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -29,11 +30,17 @@ if (app.Environment.IsDevelopment() &&
 else if (!app.Environment.IsDevelopment())
 {
     _ = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<WorkForceHub.Infrastructure.Identity.JwtOptions>>().Value;
-    if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("DefaultConnection")))
+    if (!DatabaseRuntimeOptions.IsPostgresConfigured(app.Configuration.GetConnectionString("DefaultConnection")))
     {
         throw new InvalidOperationException(
             "ConnectionStrings:DefaultConnection must be configured.");
     }
+}
+
+if (app.Services.GetRequiredService<DatabaseRuntimeOptions>().UseLocalFallback)
+{
+    app.Logger.LogInformation(
+        "ConnectionStrings:DefaultConnection is not configured. Using local Development database fallback (WorkForceHub_LocalDev).");
 }
 
 app.UseMiddleware<CorrelationIdMiddleware>();

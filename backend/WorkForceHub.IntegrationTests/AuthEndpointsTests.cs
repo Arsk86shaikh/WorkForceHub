@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using WorkForceHub.Application.Common;
+using WorkForceHub.Application.DTOs;
 using WorkForceHub.Application.Features.Auth;
 using WorkForceHub.Application.Features.Dashboard;
 using WorkForceHub.Domain.Enums;
@@ -420,6 +421,75 @@ public sealed class AuthEndpointsTests
         Assert.NotNull(workerSummary);
         Assert.Equal(AppRoles.Worker, workerSummary.PrimaryRole);
         Assert.Null(workerSummary.AdminMetrics);
+    }
+
+    [Fact]
+    public async Task DevelopmentFallback_WithoutPostgresConnectionString_AllowsRegisterLoginAndDashboard()
+    {
+        var fallbackDb = $"dev-fallback-{Guid.NewGuid():N}";
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:DefaultConnection"] = string.Empty,
+                    ["Database:LocalFallbackName"] = fallbackDb,
+                    ["Frontend:Origin"] = "http://localhost:5173"
+                });
+            });
+        });
+
+        using var client = factory.CreateClient();
+
+        var health = await client.GetFromJsonAsync<HealthStatusDto>("/api/health");
+        Assert.NotNull(health);
+        Assert.Equal("ok", health.Status);
+        Assert.Equal("connected", health.Database);
+
+        var setupStatus = await client.GetFromJsonAsync<SetupStatusDto>("/api/v1/auth/setup-status");
+        Assert.NotNull(setupStatus);
+        Assert.True(setupStatus.RequiresInitialAdmin);
+
+        var adminRegister = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+        {
+            FullName = "Local Admin",
+            Email = "local.admin@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.CompanyAdmin
+        });
+        Assert.Equal(HttpStatusCode.Created, adminRegister.StatusCode);
+
+        var workerRegister = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
+        {
+            FullName = "Local Worker",
+            Email = "local.worker@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.Worker
+        });
+        Assert.Equal(HttpStatusCode.Created, workerRegister.StatusCode);
+
+        var loginResp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+        {
+            Email = "local.admin@workforcehub.local",
+            Password = StrongPassword
+        });
+        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
+
+        var session = await loginResp.Content.ReadFromJsonAsync<AuthSessionDto>();
+        Assert.NotNull(session);
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        var summaryResp = await client.GetAsync("/api/v1/dashboard/summary");
+        Assert.Equal(HttpStatusCode.OK, summaryResp.StatusCode);
+
+        var summary = await summaryResp.Content.ReadFromJsonAsync<DashboardSummaryDto>();
+        Assert.NotNull(summary);
+        Assert.Equal(AppRoles.CompanyAdmin, summary.PrimaryRole);
+        Assert.NotNull(summary.AdminMetrics);
+        Assert.Equal(2, summary.AdminMetrics.TotalUsers);
     }
 
     private static async Task<AuthSessionDto> BootstrapAdminAsync(HttpClient client)

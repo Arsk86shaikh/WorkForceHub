@@ -5,6 +5,7 @@ using WorkForceHub.API.Extensions;
 using WorkForceHub.Application.Common;
 using WorkForceHub.Application.Features.Auth;
 using WorkForceHub.Domain.Enums;
+using WorkForceHub.Infrastructure.Persistence;
 
 namespace WorkForceHub.API.Controllers;
 
@@ -15,7 +16,8 @@ namespace WorkForceHub.API.Controllers;
 [Route("api/v1/auth")]
 public sealed class AuthController(
     IAuthService authService,
-    IConfiguration configuration) : ApiControllerBase
+    IConfiguration configuration,
+    DatabaseRuntimeOptions runtimeOptions) : ApiControllerBase
 {
     public const string RefreshCookieName = "wfh_refresh_token";
 
@@ -264,7 +266,8 @@ public sealed class AuthController(
     }
 
     private bool IsDatabaseUnconfigured() =>
-        string.IsNullOrWhiteSpace(configuration.GetConnectionString("DefaultConnection"));
+        !runtimeOptions.UseLocalFallback &&
+        !DatabaseRuntimeOptions.IsPostgresConfigured(configuration.GetConnectionString("DefaultConnection"));
 
     private ObjectResult DatabaseNotConfiguredProblem() =>
         Problem(

@@ -47,26 +47,40 @@ public static class DependencyInjection
                 }
             });
 
+        services.AddSingleton(serviceProvider =>
+        {
+            var config = serviceProvider.GetRequiredService<IConfiguration>();
+            var hasPostgres = DatabaseRuntimeOptions.IsPostgresConfigured(
+                config.GetConnectionString("DefaultConnection"));
+            return new DatabaseRuntimeOptions(isDevelopment && !hasPostgres);
+        });
+
         services.AddDbContext<ApplicationDbContext>((serviceProvider, options) =>
         {
             var config = serviceProvider.GetRequiredService<IConfiguration>();
-
+            var runtimeOptions = serviceProvider.GetRequiredService<DatabaseRuntimeOptions>();
             var connectionString = config.GetConnectionString("DefaultConnection");
-            if (string.IsNullOrWhiteSpace(connectionString) && !isDevelopment)
+
+            if (!runtimeOptions.UseLocalFallback &&
+                DatabaseRuntimeOptions.IsPostgresConfigured(connectionString))
+            {
+                options.UseNpgsql(
+                    PostgresConnectionStringNormalizer.Normalize(connectionString),
+                    npgsql => npgsql.MigrationsHistoryTable(
+                        "__EFMigrationsHistory",
+                        ApplicationDbContext.DefaultSchema));
+            }
+            else if (isDevelopment)
+            {
+                var localDbName = config["Database:LocalFallbackName"];
+                options.UseInMemoryDatabase(
+                    string.IsNullOrWhiteSpace(localDbName) ? "WorkForceHub_LocalDev" : localDbName);
+            }
+            else
             {
                 throw new InvalidOperationException(
                     "ConnectionStrings:DefaultConnection must be configured.");
             }
-
-            var effectiveConnectionString = string.IsNullOrWhiteSpace(connectionString)
-                ? "Host=localhost;Port=5432;Database=workforcehub_unconfigured"
-                : PostgresConnectionStringNormalizer.Normalize(connectionString);
-
-            options.UseNpgsql(
-                effectiveConnectionString,
-                npgsql => npgsql.MigrationsHistoryTable(
-                    "__EFMigrationsHistory",
-                    ApplicationDbContext.DefaultSchema));
         });
 
         services

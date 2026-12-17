@@ -11,6 +11,7 @@ namespace WorkForceHub.Infrastructure.Services;
 /// </summary>
 public sealed class PostgresHealthChecker(
     IConfiguration configuration,
+    DatabaseRuntimeOptions runtimeOptions,
     ILogger<PostgresHealthChecker> logger) : IDatabaseHealthChecker
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
@@ -18,9 +19,11 @@ public sealed class PostgresHealthChecker(
     public async Task<DatabaseHealthState> CheckAsync(CancellationToken cancellationToken)
     {
         var connectionString = configuration.GetConnectionString("DefaultConnection");
-        if (string.IsNullOrWhiteSpace(connectionString))
+        if (!DatabaseRuntimeOptions.IsPostgresConfigured(connectionString))
         {
-            return DatabaseHealthState.NotConfigured;
+            return runtimeOptions.UseLocalFallback
+                ? DatabaseHealthState.Connected
+                : DatabaseHealthState.NotConfigured;
         }
 
         try
