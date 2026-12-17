@@ -29,22 +29,24 @@ import { ErrorState, LoadingState } from '../../components/ui/StateViews';
 import {
   ATTENDANCE_ANALYTICS,
   RECENT_ACTIVITY,
-  SAMPLE_PROJECTS,
   SAMPLE_TASKS,
   SAMPLE_WORKERS,
   TASK_COMPLETION_WEEKLY,
-  type ProjectStatus,
 } from '../../data/workforceSampleData';
 import { ROLE_META, type AppRole } from '../../types/auth';
+import type { ProjectStatus } from '../../types/projects';
 import { parseApiError } from '../../utils/errorParser';
 import { authApi } from '../auth/authApi';
 import { useAuth } from '../auth/useAuth';
+import { projectsApi } from '../projects/projectsApi';
 
-const PROJECT_STATUS_BADGE: Record<ProjectStatus, BadgeVariant> = {
-  Active: 'teal',
-  Planning: 'info',
-  'On Hold': 'warning',
-  Completed: 'success',
+const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: BadgeVariant }> = {
+  Planning: { label: 'Planning', variant: 'info' },
+  Active: { label: 'Active', variant: 'teal' },
+  OnHold: { label: 'On Hold', variant: 'warning' },
+  Completed: { label: 'Completed', variant: 'success' },
+  Cancelled: { label: 'Cancelled', variant: 'danger' },
+  Archived: { label: 'Archived', variant: 'neutral' },
 };
 
   interface OverviewPageProps {
@@ -67,8 +69,26 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, BadgeVariant> = {
       enabled: Boolean(user),
     });
 
-    const activeProjects = SAMPLE_PROJECTS.filter((p) => p.status === 'Active');
-    const visibleProjects = isClient || isWorker ? activeProjects.slice(0, 2) : activeProjects;
+    const projectsQuery = useQuery({
+      queryKey: ['dashboard-projects', user?.id, primaryRole],
+      queryFn: () => projectsApi.listProjects({ page: 1, pageSize: 10 }),
+      enabled: Boolean(user),
+    });
+
+    const allProjects = projectsQuery.data?.items ?? [];
+    const activeProjects = allProjects.filter(
+      (p) => p.status === 'Active' || p.status === 'Planning',
+    );
+    const visibleProjects = (isClient || isWorker ? activeProjects : allProjects).slice(0, 4);
+    const sharedMilestoneCount = allProjects.reduce((sum, p) => sum + p.milestoneCount, 0);
+    const completedMilestoneCount = allProjects.reduce(
+      (sum, p) => sum + p.completedMilestoneCount,
+      0,
+    );
+    const milestonePct =
+      sharedMilestoneCount > 0
+        ? Math.round((completedMilestoneCount / sharedMilestoneCount) * 100)
+        : 0;
     const completedTasks = SAMPLE_TASKS.filter((t) => t.status === 'Completed').length;
     const taskCompletionPct = Math.round((completedTasks / SAMPLE_TASKS.length) * 100);
     const onSiteCount = SAMPLE_WORKERS.filter(
@@ -184,8 +204,12 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, BadgeVariant> = {
                   ) : (
                     <StatCard
                       label={isClient ? 'Shared Milestones' : 'Assigned Workforce'}
-                      value={isClient ? 6 : `${onSiteCount}/${SAMPLE_WORKERS.length}`}
-                      helper={isClient ? '2 completing this month' : 'Active on-site & allocated staff'}
+                      value={isClient ? sharedMilestoneCount : `${onSiteCount}/${SAMPLE_WORKERS.length}`}
+                      helper={
+                        isClient
+                          ? `${completedMilestoneCount} milestone(s) completed`
+                          : 'Active on-site & allocated staff'
+                      }
                       icon={<Users className="h-4 w-4" />}
                       trend={isClient ? 'Current' : '88% Utilized'}
                       trendTone="neutral"
@@ -194,7 +218,7 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, BadgeVariant> = {
 
                   <StatCard
                     label={isClient ? 'Milestone Completion' : isWorker ? 'Today Check-In' : 'Task Completion'}
-                    value={isWorker ? 'Clocked In' : `${taskCompletionPct}%`}
+                    value={isWorker ? 'Clocked In' : isClient ? `${milestonePct}%` : `${taskCompletionPct}%`}
                     helper={
                       isClient
                         ? 'Approved project deliverable progress'
@@ -244,35 +268,46 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, BadgeVariant> = {
             }
           />
           <div className="divide-y divide-[#E2E8F0]">
-            {visibleProjects.map((project) => (
-              <div key={project.id} className="px-5 py-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="tabular-nums text-xs font-semibold text-[#0D9488]">
-                      {project.code}
-                    </span>
-                    <h3 className="text-sm font-semibold text-[#172B4D]">{project.name}</h3>
-                    <p className="text-xs text-[#64748B]">
-                      {project.client} · PM: {project.manager} · {project.location}
-                    </p>
-                  </div>
-                  <Badge variant={PROJECT_STATUS_BADGE[project.status]} dot>
-                    {project.status}
-                  </Badge>
-                </div>
-                <div className="mt-3 flex items-center gap-3">
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
-                    <div
-                      className="h-full rounded-full bg-[#0D9488]"
-                      style={{ width: `${project.progress}%` }}
-                    />
-                  </div>
-                  <span className="tabular-nums text-xs font-semibold text-[#172B4D]">
-                    {project.progress}%
-                  </span>
-                </div>
+            {projectsQuery.isLoading ? (
+              <div className="p-5 text-xs text-[#64748B]">Loading projects...</div>
+            ) : visibleProjects.length === 0 ? (
+              <div className="p-5 text-xs text-[#64748B]">
+                No authorized projects yet. Open <Link to="/projects" className="font-medium text-[#0D9488] hover:underline">Projects</Link> to create or review project assignments.
               </div>
-            ))}
+            ) : (
+              visibleProjects.map((project) => {
+                const statusMeta = PROJECT_STATUS_BADGE[project.status];
+                return (
+                  <div key={project.id} className="px-5 py-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="tabular-nums text-xs font-semibold text-[#0D9488]">
+                          {project.projectCode}
+                        </span>
+                        <h3 className="text-sm font-semibold text-[#172B4D]">{project.name}</h3>
+                        <p className="text-xs text-[#64748B]">
+                          {project.clientName ?? 'Internal'} · PM: {project.managerName ?? 'Unassigned'} · {project.location ?? 'Site TBD'}
+                        </p>
+                      </div>
+                      <Badge variant={statusMeta.variant} dot>
+                        {statusMeta.label}
+                      </Badge>
+                    </div>
+                    <div className="mt-3 flex items-center gap-3">
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
+                        <div
+                          className="h-full rounded-full bg-[#0D9488]"
+                          style={{ width: `${project.progressPercent}%` }}
+                        />
+                      </div>
+                      <span className="tabular-nums text-xs font-semibold text-[#172B4D]">
+                        {project.progressPercent}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </Card>
 

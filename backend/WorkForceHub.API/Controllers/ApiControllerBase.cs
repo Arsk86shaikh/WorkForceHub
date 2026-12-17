@@ -15,6 +15,9 @@ public abstract class ApiControllerBase : ControllerBase
         return Guid.TryParse(raw, out var id) ? id : null;
     }
 
+    protected IReadOnlyList<string> GetCurrentUserRoles() =>
+        User.FindAll(ClaimTypes.Role).Select(c => c.Value).ToArray();
+
     protected string? GetClientIpAddress() =>
         HttpContext.Connection.RemoteIpAddress?.ToString();
 

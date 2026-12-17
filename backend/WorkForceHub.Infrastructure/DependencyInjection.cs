@@ -4,10 +4,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using WorkForceHub.Application.Features.Auth;
+using WorkForceHub.Application.Features.Clients;
 using WorkForceHub.Application.Features.Company;
 using WorkForceHub.Application.Features.Dashboard;
 using WorkForceHub.Application.Features.Departments;
 using WorkForceHub.Application.Features.Employees;
+using WorkForceHub.Application.Features.Projects;
 using WorkForceHub.Application.Features.Teams;
 using WorkForceHub.Application.Interfaces;
 using WorkForceHub.Infrastructure.Identity;
@@ -113,6 +115,8 @@ public static class DependencyInjection
         services.AddScoped<IDepartmentService, DepartmentService>();
         services.AddScoped<IEmployeeService, EmployeeService>();
         services.AddScoped<ITeamService, TeamService>();
+        services.AddScoped<IClientService, ClientService>();
+        services.AddScoped<IProjectService, ProjectService>();
         services.AddScoped<IDatabaseHealthChecker, PostgresHealthChecker>();
 
         return services;
