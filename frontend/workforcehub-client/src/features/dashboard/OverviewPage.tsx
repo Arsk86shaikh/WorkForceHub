@@ -2,12 +2,14 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   ArrowRight,
+  Building2,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   FolderKanban,
   ShieldCheck,
   Users,
+  UsersRound,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -25,19 +27,14 @@ import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
-import { ErrorState, LoadingState } from '../../components/ui/StateViews';
-import {
-  ATTENDANCE_ANALYTICS,
-  RECENT_ACTIVITY,
-  SAMPLE_TASKS,
-  SAMPLE_WORKERS,
-  TASK_COMPLETION_WEEKLY,
-} from '../../data/workforceSampleData';
+import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { ROLE_META, type AppRole } from '../../types/auth';
 import type { ProjectStatus } from '../../types/projects';
+import type { AvailabilityStatus } from '../../types/workforce';
 import { parseApiError } from '../../utils/errorParser';
 import { authApi } from '../auth/authApi';
 import { useAuth } from '../auth/useAuth';
+import { workforceApi } from '../employees/workforceApi';
 import { projectsApi } from '../projects/projectsApi';
 
 const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: BadgeVariant }> = {
@@ -49,85 +46,187 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
   Archived: { label: 'Archived', variant: 'neutral' },
 };
 
-  interface OverviewPageProps {
-    roleView?: AppRole;
-  }
+const AVAILABILITY_META: { key: AvailabilityStatus; label: string; barClass: string }[] = [
+  { key: 'OnSite', label: 'On Site', barClass: 'bg-[#0D9488]' },
+  { key: 'Assigned', label: 'Assigned', barClass: 'bg-[#142D4E]' },
+  { key: 'Available', label: 'Available', barClass: 'bg-sky-600' },
+  { key: 'OnLeave', label: 'On Leave', barClass: 'bg-amber-500' },
+  { key: 'Unavailable', label: 'Unavailable', barClass: 'bg-slate-400' },
+];
 
-  export function OverviewPage({ roleView }: OverviewPageProps) {
-    const { user } = useAuth();
-    const primaryRole = roleView ?? ((user?.roles[0] ?? 'Worker') as AppRole);
-    const roleMeta = ROLE_META[primaryRole] ?? ROLE_META.Worker;
-    const isAdmin = primaryRole === 'CompanyAdmin';
-    const isManager = primaryRole === 'ProjectManager';
-    const isSupervisor = primaryRole === 'Supervisor';
-    const isWorker = primaryRole === 'Worker';
-    const isClient = primaryRole === 'Client';
+interface OverviewPageProps {
+  roleView?: AppRole;
+}
 
-    const summaryQuery = useQuery({
-      queryKey: ['dashboard-summary', user?.id, primaryRole],
-      queryFn: authApi.getDashboardSummary,
-      enabled: Boolean(user),
-    });
+export function OverviewPage({ roleView }: OverviewPageProps) {
+  const { user } = useAuth();
+  const primaryRole = roleView ?? ((user?.roles[0] ?? 'Worker') as AppRole);
+  const roleMeta = ROLE_META[primaryRole] ?? ROLE_META.Worker;
+  const isAdmin = primaryRole === 'CompanyAdmin';
+  const isManager = primaryRole === 'ProjectManager';
+  const isSupervisor = primaryRole === 'Supervisor';
+  const isWorker = primaryRole === 'Worker';
+  const isClient = primaryRole === 'Client';
+  const canReadDirectory = isAdmin || isManager || isSupervisor;
 
-    const projectsQuery = useQuery({
-      queryKey: ['dashboard-projects', user?.id, primaryRole],
-      queryFn: () => projectsApi.listProjects({ page: 1, pageSize: 10 }),
-      enabled: Boolean(user),
-    });
+  const summaryQuery = useQuery({
+    queryKey: ['dashboard-summary', user?.id, primaryRole],
+    queryFn: authApi.getDashboardSummary,
+    enabled: Boolean(user),
+  });
 
-    const allProjects = projectsQuery.data?.items ?? [];
-    const activeProjects = allProjects.filter(
-      (p) => p.status === 'Active' || p.status === 'Planning',
-    );
-    const visibleProjects = (isClient || isWorker ? activeProjects : allProjects).slice(0, 4);
-    const sharedMilestoneCount = allProjects.reduce((sum, p) => sum + p.milestoneCount, 0);
-    const completedMilestoneCount = allProjects.reduce(
-      (sum, p) => sum + p.completedMilestoneCount,
-      0,
-    );
-    const milestonePct =
-      sharedMilestoneCount > 0
-        ? Math.round((completedMilestoneCount / sharedMilestoneCount) * 100)
-        : 0;
-    const completedTasks = SAMPLE_TASKS.filter((t) => t.status === 'Completed').length;
-    const taskCompletionPct = Math.round((completedTasks / SAMPLE_TASKS.length) * 100);
-    const onSiteCount = SAMPLE_WORKERS.filter(
-      (w) => w.availability === 'On Site' || w.availability === 'Assigned',
-    ).length;
-    const upcomingDeadlines = SAMPLE_TASKS.filter((t) => t.status !== 'Completed')
-      .slice()
-      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const companyQuery = useQuery({
+    queryKey: ['workforce', 'company'],
+    queryFn: workforceApi.getCompany,
+    enabled: Boolean(user) && !isClient,
+    retry: false,
+  });
 
-    const adminMetrics = summaryQuery.data?.adminMetrics ?? null;
+  const departmentsQuery = useQuery({
+    queryKey: ['workforce', 'departments', 'dashboard'],
+    queryFn: () => workforceApi.listDepartments(false),
+    enabled: Boolean(user) && !isClient,
+    retry: false,
+  });
 
-    return (
-      <div className="space-y-6">
+  const employeesQuery = useQuery({
+    queryKey: ['workforce', 'employees', 'dashboard'],
+    queryFn: () => workforceApi.listEmployees({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user) && canReadDirectory,
+    retry: false,
+  });
+
+  const teamsQuery = useQuery({
+    queryKey: ['workforce', 'teams', 'dashboard'],
+    queryFn: () => workforceApi.listTeams(false),
+    enabled: Boolean(user) && canReadDirectory,
+    retry: false,
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: ['dashboard-projects', user?.id, primaryRole],
+    queryFn: () => projectsApi.listProjects({ page: 1, pageSize: 20 }),
+    enabled: Boolean(user),
+  });
+
+  const company = companyQuery.data ?? null;
+  const departments = departmentsQuery.data ?? [];
+  const employees = employeesQuery.data?.items ?? [];
+  const totalEmployees = employeesQuery.data?.totalCount ?? employees.length;
+  const teams = teamsQuery.data ?? [];
+  const allProjects = projectsQuery.data?.items ?? [];
+
+  const activeProjects = allProjects.filter(
+    (p) => p.status === 'Active' || p.status === 'Planning',
+  );
+  const visibleProjects = (isClient || isWorker ? activeProjects : allProjects).slice(0, 5);
+
+  const connectedMembersCount = teams.reduce(
+    (sum, t) => sum + t.members.filter((m) => m.isActive).length,
+    0,
+  );
+
+  const sharedMilestoneCount = allProjects.reduce((sum, p) => sum + p.milestoneCount, 0);
+  const completedMilestoneCount = allProjects.reduce(
+    (sum, p) => sum + p.completedMilestoneCount,
+    0,
+  );
+  const milestonePct =
+    sharedMilestoneCount > 0
+      ? Math.round((completedMilestoneCount / sharedMilestoneCount) * 100)
+      : 0;
+
+  const teamCapacityChart = teams.slice(0, 8).map((team) => ({
+    name: team.name.length > 16 ? `${team.name.slice(0, 15)}…` : team.name,
+    connectedMembers: team.members.filter((m) => m.isActive).length,
+  }));
+
+  const projectProgressChart = allProjects.slice(0, 8).map((project) => ({
+    code: project.projectCode,
+    progress: project.progressPercent,
+    members: project.activeMemberCount,
+  }));
+
+  const upcomingTargetDates = allProjects
+    .filter(
+      (p) =>
+        Boolean(p.endDate) &&
+        p.status !== 'Completed' &&
+        p.status !== 'Cancelled' &&
+        p.status !== 'Archived',
+    )
+    .slice()
+    .sort((a, b) => (a.endDate ?? '').localeCompare(b.endDate ?? ''))
+    .slice(0, 5);
+
+  const recentRecords = [
+    ...(company
+      ? [
+          {
+            id: `company-${company.id}`,
+            title: company.name,
+            subtitle: `Organization profile · ${company.timezone} · ${company.currency}`,
+            updatedAtUtc: company.updatedAtUtc,
+            badge: 'Organization',
+          },
+        ]
+      : []),
+    ...teams.map((t) => ({
+      id: `team-${t.id}`,
+      title: t.name,
+      subtitle: `${t.departmentName ?? 'No department'} · ${t.activeMemberCount} connected member(s)`,
+      updatedAtUtc: t.updatedAtUtc,
+      badge: 'Team',
+    })),
+    ...allProjects.map((p) => ({
+      id: `prj-${p.id}`,
+      title: `${p.projectCode} · ${p.name}`,
+      subtitle: `${p.status} · PM: ${p.managerName ?? 'Unassigned'}`,
+      updatedAtUtc: p.updatedAtUtc,
+      badge: 'Project',
+    })),
+  ]
+    .sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc))
+    .slice(0, 6);
+
+  const adminMetrics = summaryQuery.data?.adminMetrics ?? null;
+
+  return (
+    <div className="space-y-6">
       <PageHeader
         title={`${roleMeta.label} Dashboard`}
         description={`Signed in as ${user?.fullName ?? 'Member'} — ${roleMeta.scope}`}
         actions={
           <>
             {isAdmin && (
-              <Link to="/users">
-                <Button variant="primary" size="sm">
-                  <Users className="h-3.5 w-3.5" />
-                  Manage User Accounts
-                </Button>
-              </Link>
+              <>
+                <Link to="/teams">
+                  <Button variant="primary" size="sm">
+                    <UsersRound className="h-3.5 w-3.5" />
+                    Manage Teams &amp; Connections
+                  </Button>
+                </Link>
+                <Link to="/users">
+                  <Button variant="secondary" size="sm">
+                    <Users className="h-3.5 w-3.5" />
+                    User Accounts
+                  </Button>
+                </Link>
+              </>
             )}
             {isManager && (
-              <Link to="/tasks">
+              <Link to="/teams">
                 <Button variant="primary" size="sm">
-                  <ClipboardCheck className="h-3.5 w-3.5" />
-                  Open Task Board
+                  <UsersRound className="h-3.5 w-3.5" />
+                  Teams &amp; Assignments
                 </Button>
               </Link>
             )}
             {isSupervisor && (
-              <Link to="/attendance">
+              <Link to="/teams">
                 <Button variant="primary" size="sm">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Daily Attendance
+                  <UsersRound className="h-3.5 w-3.5" />
+                  Connected Crews
                 </Button>
               </Link>
             )}
@@ -135,7 +234,7 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
               <Link to="/tasks">
                 <Button variant="primary" size="sm">
                   <ClipboardCheck className="h-3.5 w-3.5" />
-                  My Assigned Tasks
+                  My Tasks
                 </Button>
               </Link>
             )}
@@ -147,9 +246,9 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
                 </Button>
               </Link>
             )}
-            <Link to={isWorker ? '/attendance' : '/projects'}>
+            <Link to={isWorker ? '/projects' : isAdmin ? '/settings' : '/projects'}>
               <Button variant="secondary" size="sm">
-                {isWorker ? 'Shift Check-In' : 'View Projects'}
+                {isAdmin ? 'Company Settings' : 'View Projects'}
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </Link>
@@ -157,93 +256,256 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
         }
       />
 
-              {summaryQuery.isLoading ? (
-                <LoadingState message="Loading workspace summary..." />
-              ) : summaryQuery.isError ? (
-                <ErrorState
-                  title="Could not load workspace summary"
-                  message={parseApiError(summaryQuery.error).detail}
-                  onRetry={() => void summaryQuery.refetch()}
-                />
-              ) : null}
+      {summaryQuery.isLoading ? (
+        <LoadingState message="Loading live workspace metrics..." />
+      ) : summaryQuery.isError ? (
+        <ErrorState
+          title="Could not load workspace summary"
+          message={parseApiError(summaryQuery.error).detail}
+          onRetry={() => void summaryQuery.refetch()}
+        />
+      ) : null}
 
-                <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <StatCard
-                    label={isClient ? 'Shared Projects' : isWorker ? 'Assigned Sites' : 'Active Projects'}
-                    value={visibleProjects.length}
-                    helper={
-                      isClient
-                        ? 'Shared with your client organization'
-                        : isWorker
-                          ? 'Active construction zones assigned'
-                          : 'Across civil, power & structural sites'
-                    }
-                    icon={<FolderKanban className="h-4 w-4" />}
-                    trend="On Track"
-                    trendTone="positive"
-                  />
+      {!isClient && (
+        <Card className="border-[#E2E8F0] bg-white p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#142D4E] text-white">
+                <Building2 className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-[#172B4D]">
+                    {companyQuery.isLoading
+                      ? 'Loading company organization...'
+                      : company?.name ?? 'Organization Pending Setup'}
+                  </h2>
+                  <Badge variant="teal">Live Organization</Badge>
+                </div>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  {company
+                    ? `${company.primaryLocation ?? 'Primary site location not set'} · ${company.timezone} · Currency: ${company.currency}${company.contactEmail ? ` · ${company.contactEmail}` : ''}`
+                    : 'Configure your company profile, departments, and location details.'}
+                </p>
+                {company?.registrationDetails && (
+                  <p className="mt-1 text-[11px] text-[#64748B]">
+                    Registration: {company.registrationDetails}
+                  </p>
+                )}
+              </div>
+            </div>
 
-                  {isAdmin && adminMetrics ? (
-                    <StatCard
-                      label="Company User Accounts"
-                      value={adminMetrics.totalUsers}
-                      helper={`${adminMetrics.activeUsers} active · ${adminMetrics.deactivatedUsers} deactivated`}
-                      icon={<ShieldCheck className="h-4 w-4" />}
-                      trend="Active"
-                      trendTone="positive"
-                    />
-                  ) : isWorker ? (
-                    <StatCard
-                      label="Open Shift Tasks"
-                      value={upcomingDeadlines.length}
-                      helper="Pending & in-progress deliverables"
-                      icon={<ClipboardCheck className="h-4 w-4" />}
-                      trend="Scheduled"
-                      trendTone="neutral"
-                    />
-                  ) : (
-                    <StatCard
-                      label={isClient ? 'Shared Milestones' : 'Assigned Workforce'}
-                      value={isClient ? sharedMilestoneCount : `${onSiteCount}/${SAMPLE_WORKERS.length}`}
-                      helper={
-                        isClient
-                          ? `${completedMilestoneCount} milestone(s) completed`
-                          : 'Active on-site & allocated staff'
-                      }
-                      icon={<Users className="h-4 w-4" />}
-                      trend={isClient ? 'Current' : '88% Utilized'}
-                      trendTone="neutral"
-                    />
-                  )}
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <Link to="/settings">
+                  <Button variant="secondary" size="sm">
+                    Edit Organization
+                  </Button>
+                </Link>
+              )}
+              {canReadDirectory && (
+                <Link to="/workforce">
+                  <Button variant="secondary" size="sm">
+                    Workforce &amp; Departments
+                  </Button>
+                </Link>
+              )}
+            </div>
+          </div>
+        </Card>
+      )}
 
-                  <StatCard
-                    label={isClient ? 'Milestone Completion' : isWorker ? 'Today Check-In' : 'Task Completion'}
-                    value={isWorker ? 'Clocked In' : isClient ? `${milestonePct}%` : `${taskCompletionPct}%`}
-                    helper={
-                      isClient
-                        ? 'Approved project deliverable progress'
-                        : isWorker
-                          ? '08:00 AM · North Substation'
-                          : `${completedTasks} of ${SAMPLE_TASKS.length} tracked field tasks`
-                    }
-                    icon={<ClipboardCheck className="h-4 w-4" />}
-                    trend={isWorker ? 'On Time' : isClient ? 'On Schedule' : '1 Overdue'}
-                    trendTone={isWorker || isClient ? 'positive' : 'warning'}
-                  />
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label={isClient ? 'Shared Projects' : isWorker ? 'Authorized Projects' : 'Projects'}
+          value={allProjects.length}
+          helper={
+            isClient
+              ? 'Linked to your client organization'
+              : `${activeProjects.length} active or planning`
+          }
+          icon={<FolderKanban className="h-4 w-4" />}
+          trend={allProjects.length > 0 ? `${activeProjects.length} Open` : 'None yet'}
+          trendTone={allProjects.length > 0 ? 'positive' : 'neutral'}
+        />
 
-                <StatCard
-                  label={isClient ? 'Active Sessions' : 'Attendance Rate'}
-                  value={isClient ? summaryQuery.data?.activeSessionCount ?? 1 : '94.2%'}
-                  helper={
-                    isClient
-                      ? 'Verified portal sessions'
-                      : `${summaryQuery.data?.activeSessionCount ?? 1} signed-in device session(s)`
+        {isAdmin && adminMetrics ? (
+          <StatCard
+            label="Company User Accounts"
+            value={adminMetrics.totalUsers}
+            helper={`${adminMetrics.activeUsers} active · ${adminMetrics.deactivatedUsers} deactivated`}
+            icon={<ShieldCheck className="h-4 w-4" />}
+            trend={`${adminMetrics.activeUsers} Active`}
+            trendTone="positive"
+          />
+        ) : canReadDirectory ? (
+          <StatCard
+            label="Workforce Directory"
+            value={totalEmployees}
+            helper={`Across ${departments.length} active department(s)`}
+            icon={<Users className="h-4 w-4" />}
+            trend={totalEmployees > 0 ? 'Live Roster' : 'Empty'}
+            trendTone={totalEmployees > 0 ? 'positive' : 'neutral'}
+          />
+        ) : isWorker ? (
+          <StatCard
+            label="Departments"
+            value={departments.length}
+            helper={company?.name ?? 'Organization structure'}
+            icon={<Building2 className="h-4 w-4" />}
+            trend="Live"
+            trendTone="neutral"
+          />
+        ) : (
+          <StatCard
+            label="Shared Milestones"
+            value={sharedMilestoneCount}
+            helper={`${completedMilestoneCount} milestone(s) completed`}
+            icon={<ClipboardCheck className="h-4 w-4" />}
+            trend="Tracked"
+            trendTone="neutral"
+          />
+        )}
+
+        {canReadDirectory ? (
+          <StatCard
+            label="Teams &amp; Connections"
+            value={teams.length}
+            helper={`${connectedMembersCount} active connected team member(s)`}
+            icon={<UsersRound className="h-4 w-4" />}
+            trend={teams.length > 0 ? `${connectedMembersCount} Linked` : 'None yet'}
+            trendTone={teams.length > 0 ? 'positive' : 'neutral'}
+          />
+        ) : isClient ? (
+          <StatCard
+            label="Milestone Completion"
+            value={`${milestonePct}%`}
+            helper={`${completedMilestoneCount} of ${sharedMilestoneCount} shared milestones`}
+            icon={<CheckCircle2 className="h-4 w-4" />}
+            trend={sharedMilestoneCount > 0 ? 'Verified' : 'Pending'}
+            trendTone={milestonePct > 0 ? 'positive' : 'neutral'}
+          />
+        ) : (
+          <StatCard
+            label="Milestone Completion"
+            value={`${milestonePct}%`}
+            helper={`${completedMilestoneCount} of ${sharedMilestoneCount} project milestones`}
+            icon={<CheckCircle2 className="h-4 w-4" />}
+            trend="Live"
+            trendTone="neutral"
+          />
+        )}
+
+        {canReadDirectory ? (
+          <StatCard
+            label="Departments"
+            value={departments.length}
+            helper={
+              isAdmin
+                ? `${totalEmployees} employees · ${summaryQuery.data?.activeSessionCount ?? 1} session(s)`
+                : `${totalEmployees} active personnel`
+            }
+            icon={<Building2 className="h-4 w-4" />}
+            trend={`${summaryQuery.data?.activeSessionCount ?? 1} Session`}
+            trendTone="neutral"
+          />
+        ) : (
+          <StatCard
+            label="Active Sessions"
+            value={summaryQuery.data?.activeSessionCount ?? 1}
+            helper="Verified JWT refresh sessions"
+            icon={<CheckCircle2 className="h-4 w-4" />}
+            trend="Active"
+            trendTone="positive"
+          />
+        )}
+      </section>
+
+      {canReadDirectory && (
+        <section>
+          <Card>
+            <CardHeader
+              title="Teams &amp; Connected Members"
+              description="Actual company teams, appointed team leads, and connected active team members"
+              action={
+                <Link
+                  to="/teams"
+                  className="text-xs font-medium text-[#0D9488] hover:text-[#0F766E]"
+                >
+                  Manage Teams →
+                </Link>
+              }
+            />
+            {teamsQuery.isLoading ? (
+              <div className="p-5 text-xs text-[#64748B]">Loading teams and connections...</div>
+            ) : teams.length === 0 ? (
+              <div className="p-5">
+                <EmptyState
+                  title="No teams created yet"
+                  description="Create your company's teams and connect employees as team members to see live crew connections here."
+                  action={
+                    <Link to="/teams">
+                      <Button variant="primary" size="sm">
+                        <UsersRound className="h-3.5 w-3.5" />
+                        Create Team &amp; Connect Members
+                      </Button>
+                    </Link>
                   }
-                  icon={<CheckCircle2 className="h-4 w-4" />}
-                  trend="Verified"
-                  trendTone="positive"
                 />
-              </section>
+              </div>
+            ) : (
+              <div className="grid gap-4 p-5 md:grid-cols-2">
+                {teams.map((team) => {
+                  const activeMembers = team.members.filter((m) => m.isActive);
+                  return (
+                    <div
+                      key={team.id}
+                      className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm font-semibold text-[#172B4D]">{team.name}</h3>
+                            {team.departmentName && (
+                              <Badge variant="navy">{team.departmentName}</Badge>
+                            )}
+                          </div>
+                          <p className="mt-1 text-xs text-[#64748B]">
+                            Team Lead: {team.teamLeadName ?? 'Unassigned'} · {activeMembers.length}{' '}
+                            connected member(s)
+                          </p>
+                        </div>
+                        <Badge variant={activeMembers.length > 0 ? 'teal' : 'neutral'}>
+                          {activeMembers.length} Connected
+                        </Badge>
+                      </div>
+
+                      {activeMembers.length === 0 ? (
+                        <p className="mt-3 text-xs text-[#64748B]">
+                          No members connected to this team yet.
+                        </p>
+                      ) : (
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {activeMembers.map((member) => (
+                            <span
+                              key={member.id}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-medium text-[#172B4D]"
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#0D9488]" />
+                              <span>{member.employeeName}</span>
+                              <span className="text-[#64748B]">({member.roleInTeam})</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </section>
+      )}
 
       <section className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-7">
@@ -253,11 +515,9 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
                 ? 'Shared Client Projects'
                 : isWorker
                   ? 'Assigned Project Sites'
-                  : isSupervisor
-                    ? 'Active Site Operations'
-                    : 'Active Projects'
+                  : 'Company Projects'
             }
-            description="Current status, lead manager, and completion progress"
+            description="Live projects stored for your organization"
             action={
               <Link
                 to="/projects"
@@ -272,7 +532,11 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
               <div className="p-5 text-xs text-[#64748B]">Loading projects...</div>
             ) : visibleProjects.length === 0 ? (
               <div className="p-5 text-xs text-[#64748B]">
-                No authorized projects yet. Open <Link to="/projects" className="font-medium text-[#0D9488] hover:underline">Projects</Link> to create or review project assignments.
+                No projects created yet. Open{' '}
+                <Link to="/projects" className="font-medium text-[#0D9488] hover:underline">
+                  Projects
+                </Link>{' '}
+                to create or view authorized project assignments.
               </div>
             ) : (
               visibleProjects.map((project) => {
@@ -286,13 +550,15 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
                         </span>
                         <h3 className="text-sm font-semibold text-[#172B4D]">{project.name}</h3>
                         <p className="text-xs text-[#64748B]">
-                          {project.clientName ?? 'Internal'} · PM: {project.managerName ?? 'Unassigned'} · {project.location ?? 'Site TBD'}
+                          {project.clientName ?? 'Internal'} · PM: {project.managerName ?? 'Unassigned'} ·{' '}
+                          {project.location ?? 'Location TBD'}
                         </p>
                       </div>
                       <Badge variant={statusMeta.variant} dot>
                         {statusMeta.label}
                       </Badge>
                     </div>
+
                     <div className="mt-3 flex items-center gap-3">
                       <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
                         <div
@@ -311,50 +577,11 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
           </div>
         </Card>
 
-        {isWorker ? (
+        {isClient ? (
           <Card className="lg:col-span-5">
             <CardHeader
-              title="Task Queue Breakdown"
-              description="Current work items across workflow stages"
-              action={
-                <Link
-                  to="/tasks"
-                  className="text-xs font-medium text-[#0D9488] hover:text-[#0F766E]"
-                >
-                  Task Board →
-                </Link>
-              }
-            />
-            <div className="space-y-3 p-5">
-              {(['Pending', 'In Progress', 'Review', 'Completed'] as const).map((status) => {
-                const count = SAMPLE_TASKS.filter((t) => t.status === status).length;
-                const pct = Math.round((count / SAMPLE_TASKS.length) * 100);
-                return (
-                  <div key={status}>
-                    <div className="flex justify-between text-xs">
-                      <span className="font-medium text-[#172B4D]">{status}</span>
-                      <span className="tabular-nums text-[#64748B]">
-                        {count} tasks ({pct}%)
-                      </span>
-                    </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
-                      <div
-                        className={`h-full rounded-full ${
-                          status === 'Completed' ? 'bg-[#0D9488]' : 'bg-[#142D4E]'
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        ) : isClient ? (
-          <Card className="lg:col-span-5">
-            <CardHeader
-              title="Milestone Delivery Status"
-              description="Shared phase verification across contracted works"
+              title="Linked Milestone Progress"
+              description="Live milestone completion across your shared projects"
               action={
                 <Link
                   to="/reports"
@@ -365,50 +592,55 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
               }
             />
             <div className="space-y-3 p-5">
-              {[
-                { label: 'Foundation & Structural Works', pct: 86 },
-                { label: 'Electrical Substation Fit-Out', pct: 72 },
-                { label: 'Safety & Quality Sign-Offs', pct: 91 },
-                { label: 'Final Commissioning Docs', pct: 54 },
-              ].map((milestone) => (
-                <div key={milestone.label}>
-                  <div className="flex justify-between text-xs">
-                    <span className="font-medium text-[#172B4D]">{milestone.label}</span>
-                    <span className="tabular-nums text-[#64748B]">{milestone.pct}%</span>
+              {allProjects.length === 0 ? (
+                <p className="text-xs text-[#64748B]">
+                  No projects linked to your client account yet.
+                </p>
+              ) : (
+                allProjects.slice(0, 5).map((project) => (
+                  <div key={project.id}>
+                    <div className="flex justify-between text-xs">
+                      <span className="font-medium text-[#172B4D]">{project.name}</span>
+                      <span className="tabular-nums text-[#64748B]">
+                        {project.completedMilestoneCount}/{project.milestoneCount} ({project.progressPercent}%)
+                      </span>
+                    </div>
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
+                      <div
+                        className="h-full rounded-full bg-[#0D9488]"
+                        style={{ width: `${project.progressPercent}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
-                    <div
-                      className="h-full rounded-full bg-[#0D9488]"
-                      style={{ width: `${milestone.pct}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </Card>
         ) : (
           <Card className="lg:col-span-5">
             <CardHeader
-              title="Workforce Overview"
+              title="Organization Breakdown"
               description={
                 isAdmin && adminMetrics
-                  ? 'Role distribution & active site availability'
-                  : 'Current crew distribution across site operations'
+                  ? 'Registered roles, departments & employee availability'
+                  : 'Departments and workforce allocation'
               }
               action={
-                <Link
-                  to="/workforce"
-                  className="text-xs font-medium text-[#0D9488] hover:text-[#0F766E]"
-                >
-                  Directory →
-                </Link>
+                canReadDirectory ? (
+                  <Link
+                    to="/workforce"
+                    className="text-xs font-medium text-[#0D9488] hover:text-[#0F766E]"
+                  >
+                    Directory →
+                  </Link>
+                ) : undefined
               }
             />
-            <div className="space-y-3 p-5">
-              {isAdmin && adminMetrics ? (
+            <div className="space-y-4 p-5">
+              {isAdmin && adminMetrics && (
                 <div className="space-y-2 border-b border-[#E2E8F0] pb-4">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                    Company Accounts by Role
+                    Registered Accounts by Role
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {adminMetrics.usersByRole.map((item) => (
@@ -426,78 +658,123 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
                     ))}
                   </div>
                 </div>
-              ) : null}
+              )}
 
-              <div className="space-y-2.5">
-                {(['On Site', 'Assigned', 'Available', 'On Leave'] as const).map((status) => {
-                  const count = SAMPLE_WORKERS.filter((w) => w.availability === status).length;
-                  const pct = Math.round((count / SAMPLE_WORKERS.length) * 100);
-                  return (
-                    <div key={status}>
-                      <div className="flex justify-between text-xs">
-                        <span className="font-medium text-[#172B4D]">{status}</span>
-                        <span className="tabular-nums text-[#64748B]">
-                          {count} workers ({pct}%)
-                        </span>
-                      </div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
-                        <div
-                          className={`h-full rounded-full ${
-                            status === 'On Leave' ? 'bg-amber-500' : 'bg-[#142D4E]'
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+              <div>
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Departments ({departments.length})
+                </div>
+                {departments.length === 0 ? (
+                  <p className="text-xs text-[#64748B]">No departments created yet.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {departments.map((dept) => (
+                      <Badge key={dept.id} variant="neutral">
+                        {dept.code}: {dept.name} ({dept.activeEmployeeCount})
+                      </Badge>
+                    ))}
+                  </div>
+                )}
               </div>
+
+              {canReadDirectory && (
+                <div className="space-y-2.5 border-t border-[#E2E8F0] pt-4">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                    Employee Availability ({employees.length})
+                  </div>
+                  {employees.length === 0 ? (
+                    <p className="text-xs text-[#64748B]">
+                      No employees added to the directory yet.
+                    </p>
+                  ) : (
+                    AVAILABILITY_META.map(({ key, label, barClass }) => {
+                      const count = employees.filter((w) => w.availability === key).length;
+                      const pct = Math.round((count / employees.length) * 100);
+                      return (
+                        <div key={key}>
+                          <div className="flex justify-between text-xs">
+                            <span className="font-medium text-[#172B4D]">{label}</span>
+                            <span className="tabular-nums text-[#64748B]">
+                              {count} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
+                            <div
+                              className={`h-full rounded-full ${barClass}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
           </Card>
         )}
       </section>
 
-      {!isClient && !isWorker && (
+      {canReadDirectory && (teamCapacityChart.length > 0 || projectProgressChart.length > 0) && (
         <section className="grid gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader
-              title="Task Completion Metrics"
-              description="Planned vs completed field deliverables by week"
+              title="Connected Members per Team"
+              description="Live count of active employees connected to each team"
             />
-            <div className="h-64 p-4">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={TASK_COMPLETION_WEEKLY} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="week" tick={{ fontSize: 11, fill: '#64748B' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#64748B' }} />
-                  <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Bar dataKey="planned" name="Planned" fill="#142D4E" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="completed" name="Completed" fill="#0D9488" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            {teamCapacityChart.length === 0 ? (
+              <div className="p-5 text-xs text-[#64748B]">
+                Create teams and assign members to see live team capacity metrics.
+              </div>
+            ) : (
+              <div className="h-64 p-4">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={teamCapacityChart} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <Tooltip />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar
+                      dataKey="connectedMembers"
+                      name="Connected Members"
+                      fill="#0D9488"
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </Card>
 
           <Card>
             <CardHeader
-              title="Attendance Analytics"
-              description="Site crew check-ins, office attendance, and approved leave"
+              title="Live Project Completion"
+              description="Calculated from milestone completion across live company projects"
             />
-            <div className="h-64 p-4">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={ATTENDANCE_ANALYTICS} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748B' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#64748B' }} />
-                  <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Bar dataKey="onSite" name="On Site" fill="#0D9488" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="present" name="Office / Yard" fill="#142D4E" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="onLeave" name="On Leave" fill="#F59E0B" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            {projectProgressChart.length === 0 ? (
+              <div className="p-5 text-xs text-[#64748B]">
+                Create projects to compare live milestone progress.
+              </div>
+            ) : (
+              <div className="h-64 p-4">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={projectProgressChart} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="code" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <Tooltip />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar
+                      dataKey="progress"
+                      name="Completion %"
+                      fill="#142D4E"
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </Card>
         </section>
       )}
@@ -505,59 +782,79 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
       <section className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-6">
           <CardHeader
-            title="Recent Activity"
-            description="Operational updates across active sites and teams"
+            title="Live Organization Updates"
+            description="Latest recorded company, team, and project changes"
             action={<Activity className="h-4 w-4 text-[#64748B]" />}
           />
-          <div className="divide-y divide-[#E2E8F0]">
-            {RECENT_ACTIVITY.map((item) => (
-              <div key={item.id} className="flex items-start justify-between gap-3 px-5 py-3 text-xs">
-                <div>
-                  <span className="font-semibold text-[#172B4D]">{item.actor}</span>{' '}
-                  <span className="text-[#64748B]">{item.action}</span>{' '}
-                  <span className="font-medium text-[#0D9488]">{item.target}</span>
+          {recentRecords.length === 0 ? (
+            <div className="p-5 text-xs text-[#64748B]">No organization updates recorded yet.</div>
+          ) : (
+            <div className="divide-y divide-[#E2E8F0]">
+              {recentRecords.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-start justify-between gap-3 px-5 py-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="neutral">{item.badge}</Badge>
+                      <span className="truncate font-semibold text-[#172B4D]">{item.title}</span>
+                    </div>
+                    <p className="mt-1 truncate text-[#64748B]">{item.subtitle}</p>
+                  </div>
+                  <span className="tabular-nums shrink-0 text-[11px] text-[#64748B]">
+                    {new Date(item.updatedAtUtc).toLocaleDateString()}
+                  </span>
                 </div>
-                <span className="shrink-0 text-[11px] text-[#64748B]">{item.time}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
 
         <Card className="lg:col-span-6">
           <CardHeader
-            title={isClient ? 'Upcoming Milestones' : 'Upcoming Deadlines'}
-            description="Prioritized deliverables and schedule alerts"
+            title={isClient ? 'Shared Project Target Dates' : 'Upcoming Project Target Dates'}
+            description="Live end dates on open projects"
             action={<CalendarClock className="h-4 w-4 text-[#64748B]" />}
           />
-          <div className="divide-y divide-[#E2E8F0]">
-            {upcomingDeadlines.map((task) => (
-              <div key={task.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="tabular-nums text-xs font-semibold text-[#64748B]">
-                      {task.code}
-                    </span>
-                    <span className="truncate text-xs font-semibold text-[#172B4D]">
-                      {task.title}
-                    </span>
+          {upcomingTargetDates.length === 0 ? (
+            <div className="p-5 text-xs text-[#64748B]">
+              No upcoming project target dates set yet.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E2E8F0]">
+              {upcomingTargetDates.map((project) => (
+                <div
+                  key={project.id}
+                  className="flex items-center justify-between gap-3 px-5 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="tabular-nums text-xs font-semibold text-[#0D9488]">
+                        {project.projectCode}
+                      </span>
+                      <span className="truncate text-xs font-semibold text-[#172B4D]">
+                        {project.name}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#64748B]">
+                      PM: {project.managerName ?? 'Unassigned'} · {project.activeMemberCount} member(s)
+                    </p>
                   </div>
-                  <p className="mt-0.5 text-[11px] text-[#64748B]">
-                    {task.projectCode} · {task.assignee}
-                  </p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="tabular-nums text-xs text-[#64748B]">
+                      {project.endDate ? new Date(project.endDate).toLocaleDateString() : '—'}
+                    </span>
+                    <Badge variant={PROJECT_STATUS_BADGE[project.status].variant}>
+                      {PROJECT_STATUS_BADGE[project.status].label}
+                    </Badge>
+                  </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="tabular-nums text-xs text-[#64748B]">{task.dueDate}</span>
-                  {task.isOverdue ? (
-                    <Badge variant="danger">Overdue</Badge>
-                  ) : (
-                    <Badge variant="info">{task.status}</Badge>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
       </section>
     </div>
-                    );
+  );
 }

@@ -66,6 +66,12 @@ export interface AuthSession {
   user: UserProfile;
 }
 
+export interface RegisterResult {
+  user: UserProfile;
+  companyName: string | null;
+  message: string;
+}
+
 export interface PagedResult<T> {
   items: T[];
   page: number;

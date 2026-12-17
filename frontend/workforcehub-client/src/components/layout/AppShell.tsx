@@ -1,4 +1,5 @@
 import { useState, type ComponentType } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   Bell,
@@ -25,14 +26,18 @@ import {
   X,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import {
-  INITIAL_NOTIFICATIONS,
-  WORKSPACES,
-  type SampleNotification,
-} from '../../data/workforceSampleData';
 import { useAuth } from '../../features/auth/useAuth';
+import { workforceApi } from '../../features/employees/workforceApi';
 import { getDashboardRouteForRole } from '../../features/landing/roleRouting';
 import { APP_ROLES, ROLE_META, type AppRole } from '../../types/auth';
+
+interface NotificationItem {
+  id: string;
+  title: string;
+  detail: string;
+  timeAgo: string;
+  unread: boolean;
+}
 
 interface NavItem {
   label: string;
@@ -137,21 +142,38 @@ export function AppShell() {
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [workspaceId, setWorkspaceId] = useState(WORKSPACES[0].id);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [notifications, setNotifications] = useState<SampleNotification[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   const primaryRole = (user?.roles[0] ?? 'Worker') as AppRole;
   const roleMeta = ROLE_META[primaryRole] ?? ROLE_META.Worker;
+  const isClientRole = primaryRole === 'Client';
   const workspaceOnline = health?.database === 'connected';
   const dashboardRoute = getDashboardRouteForRole(primaryRole);
+
+  const companyQuery = useQuery({
+    queryKey: ['workforce', 'company'],
+    queryFn: workforceApi.getCompany,
+    enabled: Boolean(user) && !isClientRole,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const organizationLabel = isClientRole
+    ? 'Client Project Portal'
+    : companyQuery.isLoading
+      ? 'Loading organization...'
+      : companyQuery.data?.name || 'Organization Setup';
+
+  const organizationSubtitle = isClientRole
+    ? 'CLIENT PORTAL'
+    : companyQuery.data?.primaryLocation || companyQuery.data?.timezone || 'ACTIVE TENANT';
 
   const visibleNavItems = SIDEBAR_ITEMS.filter((item) => item.roles.includes(primaryRole)).map(
     (item) => (item.to === '/dashboard' ? { ...item, to: dashboardRoute } : item),
   );
-  const activeWorkspace = WORKSPACES.find((w) => w.id === workspaceId) ?? WORKSPACES[0];
   const unreadCount = notifications.filter((n) => n.unread).length;
 
   const breadcrumbLabel = ROUTE_BREADCRUMBS[location.pathname] ?? 'Dashboard';
@@ -184,8 +206,8 @@ export function AppShell() {
               {!isCollapsed && (
                 <div className="truncate">
                   <div className="text-sm font-bold tracking-tight text-white">WorkForceHub</div>
-                  <div className="text-[10px] font-medium text-slate-300">
-                    {activeWorkspace.code}
+                  <div className="truncate text-[10px] font-medium text-slate-300">
+                    {organizationSubtitle}
                   </div>
                 </div>
               )}
@@ -345,35 +367,41 @@ export function AppShell() {
                 >
                   <Building2 className="h-3.5 w-3.5 text-[#142D4E]" />
                   <span className="max-w-[160px] truncate sm:max-w-xs">
-                    {activeWorkspace.name}
+                    {organizationLabel}
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
                 </button>
 
                 {workspaceMenuOpen && (
-                  <div className="absolute left-0 z-40 mt-1.5 w-72 rounded-lg border border-[#E2E8F0] bg-white p-1.5 shadow-lg">
-                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
-                      Active Workspace
+                  <div className="absolute left-0 z-40 mt-1.5 w-72 rounded-lg border border-[#E2E8F0] bg-white p-2 shadow-lg">
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                      {isClientRole ? 'Client Portal Scope' : 'Company Organization'}
                     </div>
-                    {WORKSPACES.map((ws) => (
-                      <button
-                        key={ws.id}
-                        type="button"
-                        onClick={() => {
-                          setWorkspaceId(ws.id);
-                          setWorkspaceMenuOpen(false);
-                        }}
-                        className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs hover:bg-[#F8FAFC]"
-                      >
-                        <div>
-                          <div className="font-medium text-[#172B4D]">{ws.name}</div>
-                          <div className="text-[11px] text-[#64748B]">{ws.timezone}</div>
+                    <div className="mt-1 flex items-center justify-between rounded-md bg-[#F8FAFC] px-2.5 py-2 text-xs">
+                      <div className="min-w-0 pr-2">
+                        <div className="truncate font-semibold text-[#172B4D]">
+                          {organizationLabel}
                         </div>
-                        {ws.id === workspaceId && (
-                          <Check className="h-3.5 w-3.5 text-[#0D9488]" />
-                        )}
-                      </button>
-                    ))}
+                        <div className="truncate text-[11px] text-[#64748B]">
+                          {isClientRole
+                            ? user?.email
+                            : companyQuery.data
+                              ? `${companyQuery.data.timezone} · ${companyQuery.data.currency}`
+                              : 'Configure company profile in Settings'}
+                        </div>
+                      </div>
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[#0D9488]" />
+                    </div>
+                    {!isClientRole && (
+                      <Link
+                        to="/settings"
+                        onClick={() => setWorkspaceMenuOpen(false)}
+                        className="mt-1.5 flex items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium text-[#0D9488] hover:bg-[#0D9488]/10"
+                      >
+                        <span>Organization &amp; Security Settings</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
@@ -423,22 +451,28 @@ export function AppShell() {
                         Mark all read
                       </button>
                     </div>
-                    <div className="divide-y divide-[#E2E8F0]">
-                      {notifications.map((n) => (
-                        <div
-                          key={n.id}
-                          className={`px-3.5 py-2.5 text-xs ${
-                            n.unread ? 'bg-[#0D9488]/5' : 'bg-white'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[#172B4D]">{n.title}</span>
-                            <span className="text-[10px] text-[#64748B]">{n.timeAgo}</span>
+                      <div className="divide-y divide-[#E2E8F0]">
+                        {notifications.length === 0 ? (
+                          <div className="px-3.5 py-6 text-center text-xs text-[#64748B]">
+                            No notifications yet. Activity alerts will appear as project tasks and approvals run.
                           </div>
-                          <p className="mt-0.5 text-[#64748B]">{n.detail}</p>
-                        </div>
-                      ))}
-                    </div>
+                        ) : (
+                          notifications.map((n) => (
+                            <div
+                              key={n.id}
+                              className={`px-3.5 py-2.5 text-xs ${
+                                n.unread ? 'bg-[#0D9488]/5' : 'bg-white'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-[#172B4D]">{n.title}</span>
+                                <span className="text-[10px] text-[#64748B]">{n.timeAgo}</span>
+                              </div>
+                              <p className="mt-0.5 text-[#64748B]">{n.detail}</p>
+                            </div>
+                          ))
+                        )}
+                      </div>
                   </div>
                 )}
               </div>

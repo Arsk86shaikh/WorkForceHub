@@ -126,15 +126,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applySession],
   );
 
-  const register = useCallback(
-    async (payload: RegisterPayload) => {
-      const session = await authApi.register(payload);
-      applySession(session);
-      queryClient.clear();
-      return session;
-    },
-    [applySession],
-  );
+  const register = useCallback(async (payload: RegisterPayload) => {
+    return authApi.register(payload);
+  }, []);
 
   const logout = useCallback(async () => {
     try {

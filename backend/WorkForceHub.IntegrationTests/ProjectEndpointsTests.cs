@@ -267,7 +267,15 @@ public sealed class ProjectEndpointsTests
             Role = role
         });
         resp.EnsureSuccessStatusCode();
-        return (await resp.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions))!;
+
+        var loginResp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+        {
+            Email = email,
+            Password = StrongPassword,
+            Role = role
+        });
+        loginResp.EnsureSuccessStatusCode();
+        return (await loginResp.Content.ReadFromJsonAsync<AuthSessionDto>(JsonOptions))!;
     }
 
     private static JsonSerializerOptions CreateJsonOptions()

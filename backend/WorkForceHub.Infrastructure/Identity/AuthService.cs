@@ -6,6 +6,7 @@ using WorkForceHub.Application.Features.Auth;
 using WorkForceHub.Domain.Entities;
 using WorkForceHub.Domain.Enums;
 using WorkForceHub.Infrastructure.Persistence;
+using WorkForceHub.Infrastructure.Services;
 
 namespace WorkForceHub.Infrastructure.Identity;
 
@@ -86,14 +87,13 @@ public sealed class AuthService(
         return Result<AuthSessionDto>.Success(session);
     }
 
-    public async Task<Result<AuthSessionDto>> RegisterAsync(
+    public async Task<Result<RegisterResultDto>> RegisterAsync(
         RegisterRequest request,
-        string? ipAddress,
         CancellationToken cancellationToken)
     {
         if (!AppRoles.IsValid(request.Role))
         {
-            return Result<AuthSessionDto>.Validation(
+            return Result<RegisterResultDto>.Validation(
                 $"Role must be one of: {string.Join(", ", AppRoles.All)}.",
                 new Dictionary<string, string[]>
                 {
@@ -108,17 +108,10 @@ public sealed class AuthService(
             ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
 
-        var hasUsers = await dbContext.Users.AnyAsync(cancellationToken);
-        if (string.Equals(request.Role, AppRoles.CompanyAdmin, StringComparison.Ordinal) && hasUsers)
-        {
-            return Result<AuthSessionDto>.Forbidden(
-                "CompanyAdmin accounts cannot be self-registered once an administrator exists. Contact your Company Admin.");
-        }
-
         var existing = await userManager.FindByEmailAsync(email);
         if (existing is not null)
         {
-            return Result<AuthSessionDto>.Conflict("A user with this email address already exists.");
+            return Result<RegisterResultDto>.Conflict("A user with this email address already exists.");
         }
 
         await EnsureRolesSeededAsync(cancellationToken);
@@ -133,14 +126,13 @@ public sealed class AuthService(
             EmailConfirmed = true,
             IsActive = true,
             CreatedAtUtc = now,
-            UpdatedAtUtc = now,
-            LastLoginAtUtc = now
+            UpdatedAtUtc = now
         };
 
         var createResult = await userManager.CreateAsync(user, request.Password);
         if (!createResult.Succeeded)
         {
-            return Result<AuthSessionDto>.Validation(
+            return Result<RegisterResultDto>.Validation(
                 "Registration failed.",
                 ToValidationDictionary(createResult.Errors));
         }
@@ -148,12 +140,27 @@ public sealed class AuthService(
         var roleResult = await userManager.AddToRoleAsync(user, request.Role);
         if (!roleResult.Succeeded)
         {
-            return Result<AuthSessionDto>.Validation(
+            return Result<RegisterResultDto>.Validation(
                 "Failed to assign selected role.",
                 ToValidationDictionary(roleResult.Errors));
         }
 
-        var session = await IssueSessionAsync(user, [request.Role], ipAddress, cancellationToken);
+        string? configuredCompanyName = null;
+        if (string.Equals(request.Role, AppRoles.CompanyAdmin, StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(request.CompanyName))
+        {
+            var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
+            company.UpdateProfile(
+                request.CompanyName,
+                company.RegistrationDetails,
+                company.Timezone,
+                company.Currency,
+                company.PrimaryLocation,
+                company.ContactEmail,
+                now);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            configuredCompanyName = company.Name;
+        }
 
         if (transaction is not null)
         {
@@ -161,7 +168,10 @@ public sealed class AuthService(
         }
 
         logger.LogInformation("UserId {UserId} registered with role {Role}.", user.Id, request.Role);
-        return Result<AuthSessionDto>.Success(session);
+        return Result<RegisterResultDto>.Success(new RegisterResultDto(
+            ToProfileDto(user, [request.Role]),
+            configuredCompanyName,
+            "Registration completed. Enter your email, password, and role to sign in."));
     }
 
     public async Task<Result<AuthSessionDto>> LoginAsync(
@@ -207,12 +217,31 @@ public sealed class AuthService(
 
         await userManager.ResetAccessFailedCountAsync(user);
 
+        var roles = (await userManager.GetRolesAsync(user)).ToArray();
+        if (!string.IsNullOrWhiteSpace(request.Role))
+        {
+            if (!AppRoles.IsValid(request.Role))
+            {
+                return Result<AuthSessionDto>.Validation(
+                    $"Role must be one of: {string.Join(", ", AppRoles.All)}.",
+                    new Dictionary<string, string[]>
+                    {
+                        ["role"] = [$"Unsupported role '{request.Role}'."]
+                    });
+            }
+
+            if (!roles.Contains(request.Role, StringComparer.Ordinal))
+            {
+                return Result<AuthSessionDto>.Forbidden(
+                    $"This account does not hold the '{request.Role}' role. Select your registered role to sign in.");
+            }
+        }
+
         var now = DateTimeOffset.UtcNow;
         user.LastLoginAtUtc = now;
         user.UpdatedAtUtc = now;
         await userManager.UpdateAsync(user);
 
-        var roles = (await userManager.GetRolesAsync(user)).ToArray();
         var session = await IssueSessionAsync(user, roles, ipAddress, cancellationToken);
 
         logger.LogInformation("UserId {UserId} authenticated successfully.", user.Id);

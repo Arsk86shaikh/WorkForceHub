@@ -336,7 +336,7 @@ public sealed class AuthEndpointsTests
     }
 
     [Fact]
-    public async Task Register_AllowsFirstCompanyAdminAndOperationalRoles_BlocksSecondAdminWith403()
+    public async Task Register_AllowsAllRolesWithoutRestriction_DoesNotAutoLogin_AndLoginValidatesRole()
     {
         await using var factory = CreateFactory();
         using var client = factory.CreateClient();
@@ -346,9 +346,15 @@ public sealed class AuthEndpointsTests
             FullName = "Initial Admin",
             Email = "first.admin@workforcehub.local",
             Password = StrongPassword,
-            Role = AppRoles.CompanyAdmin
+            Role = AppRoles.CompanyAdmin,
+            CompanyName = "Raheman Builders Pvt Ltd"
         });
         Assert.Equal(HttpStatusCode.Created, firstAdmin.StatusCode);
+        Assert.False(firstAdmin.Headers.Contains("Set-Cookie"));
+        var firstReg = await firstAdmin.Content.ReadFromJsonAsync<RegisterResultDto>();
+        Assert.NotNull(firstReg);
+        Assert.Equal("Raheman Builders Pvt Ltd", firstReg.CompanyName);
+        Assert.Contains(AppRoles.CompanyAdmin, firstReg.User.Roles);
 
         var secondAdmin = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
         {
@@ -357,7 +363,7 @@ public sealed class AuthEndpointsTests
             Password = StrongPassword,
             Role = AppRoles.CompanyAdmin
         });
-        Assert.Equal(HttpStatusCode.Forbidden, secondAdmin.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, secondAdmin.StatusCode);
 
         var managerResp = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
         {
@@ -367,9 +373,9 @@ public sealed class AuthEndpointsTests
             Role = AppRoles.ProjectManager
         });
         Assert.Equal(HttpStatusCode.Created, managerResp.StatusCode);
-        var managerSession = await managerResp.Content.ReadFromJsonAsync<AuthSessionDto>();
-        Assert.NotNull(managerSession);
-        Assert.Contains(AppRoles.ProjectManager, managerSession.User.Roles);
+        var managerReg = await managerResp.Content.ReadFromJsonAsync<RegisterResultDto>();
+        Assert.NotNull(managerReg);
+        Assert.Contains(AppRoles.ProjectManager, managerReg.User.Roles);
 
         var duplicateResp = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest
         {
@@ -379,6 +385,24 @@ public sealed class AuthEndpointsTests
             Role = AppRoles.Worker
         });
         Assert.Equal(HttpStatusCode.Conflict, duplicateResp.StatusCode);
+
+        // Login with mismatched role is rejected with 403 Forbidden
+        var wrongRoleLogin = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+        {
+            Email = "pm@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.CompanyAdmin
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, wrongRoleLogin.StatusCode);
+
+        // Login with exact registered role succeeds
+        var validRoleLogin = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+        {
+            Email = "pm@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.ProjectManager
+        });
+        Assert.Equal(HttpStatusCode.OK, validRoleLogin.StatusCode);
     }
 
     [Fact]
@@ -400,7 +424,15 @@ public sealed class AuthEndpointsTests
             Role = AppRoles.Worker
         });
         Assert.Equal(HttpStatusCode.Created, workerRegister.StatusCode);
-        var workerSession = await workerRegister.Content.ReadFromJsonAsync<AuthSessionDto>();
+
+        var workerLogin = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
+        {
+            Email = "worker.dash@workforcehub.local",
+            Password = StrongPassword,
+            Role = AppRoles.Worker
+        });
+        Assert.Equal(HttpStatusCode.OK, workerLogin.StatusCode);
+        var workerSession = await workerLogin.Content.ReadFromJsonAsync<AuthSessionDto>();
         Assert.NotNull(workerSession);
 
         client.DefaultRequestHeaders.Authorization =
@@ -473,7 +505,8 @@ public sealed class AuthEndpointsTests
         var loginResp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest
         {
             Email = "local.admin@workforcehub.local",
-            Password = StrongPassword
+            Password = StrongPassword,
+            Role = AppRoles.CompanyAdmin
         });
         Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
 

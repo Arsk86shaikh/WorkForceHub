@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ArrowLeft,
+  CheckCircle2,
   Eye,
   EyeOff,
   HardHat,
@@ -20,6 +21,7 @@ import { useAuth } from './useAuth';
 
 const loginSchema = z.object({
   email: z.email('Enter a valid work email address.'),
+  role: z.enum(['CompanyAdmin', 'ProjectManager', 'Supervisor', 'Worker', 'Client']),
   password: z.string().min(1, 'Password is required.'),
 });
 
@@ -31,6 +33,11 @@ const registerSchema = z.object({
     .max(150, 'Full name must be 150 characters or fewer.'),
   email: z.email('Enter a valid work email address.'),
   role: z.enum(['CompanyAdmin', 'ProjectManager', 'Supervisor', 'Worker', 'Client']),
+  companyName: z
+    .string()
+    .trim()
+    .max(150, 'Company name must be 150 characters or fewer.')
+    .optional(),
   password: z
     .string()
     .min(10, 'Password must be at least 10 characters.')
@@ -52,7 +59,6 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
     isAuthenticated,
     isBootstrapping,
     user,
-    requiresInitialAdmin,
     login,
     register: registerUser,
   } = useAuth();
@@ -65,23 +71,18 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
       ? (requestedRoleParam as AppRole)
       : null;
 
-  const adminSelfRegisterLocked = requiresInitialAdmin === false;
-  const defaultRegisterRole: AppRole =
-    validRequestedRole && !(validRequestedRole === 'CompanyAdmin' && adminSelfRegisterLocked)
-      ? validRequestedRole
-      : adminSelfRegisterLocked
-        ? 'Worker'
-        : 'CompanyAdmin';
+  const defaultRole: AppRole = validRequestedRole ?? 'CompanyAdmin';
 
   const [modeOverride, setModeOverride] = useState<'login' | 'register' | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [apiError, setApiError] = useState<ParsedApiError | null>(null);
+  const [registerSuccessMessage, setRegisterSuccessMessage] = useState<string | null>(null);
 
   const mode = modeOverride ?? initialMode;
 
   const loginForm = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: '', password: '' },
+    defaultValues: { email: '', role: defaultRole, password: '' },
   });
 
   const registerForm = useForm<RegisterFormValues>({
@@ -89,7 +90,8 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
     defaultValues: {
       fullName: '',
       email: '',
-      role: defaultRegisterRole,
+      role: defaultRole,
+      companyName: '',
       password: '',
     },
   });
@@ -99,24 +101,24 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
     name: 'role',
   });
 
+  const selectedLoginRole = useWatch({
+    control: loginForm.control,
+    name: 'role',
+  });
+
   if (!isBootstrapping && isAuthenticated && user) {
     return <Navigate to={getDashboardRouteForRole(user.roles[0])} replace />;
   }
 
   function switchMode(nextMode: 'login' | 'register') {
     setApiError(null);
+    setRegisterSuccessMessage(null);
     setModeOverride(nextMode);
-    if (
-      nextMode === 'register' &&
-      adminSelfRegisterLocked &&
-      selectedRegisterRole === 'CompanyAdmin'
-    ) {
-      registerForm.setValue('role', 'Worker');
-    }
   }
 
   async function handleLoginSubmit(values: LoginFormValues) {
     setApiError(null);
+    setRegisterSuccessMessage(null);
     try {
       const session = await login(values);
       navigate(getDashboardRouteForRole(session.user.roles[0]), { replace: true });
@@ -136,9 +138,31 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
 
   async function handleRegisterSubmit(values: RegisterFormValues) {
     setApiError(null);
+    setRegisterSuccessMessage(null);
     try {
-      const session = await registerUser(values);
-      navigate(getDashboardRouteForRole(session.user.roles[0]), { replace: true });
+      const result = await registerUser({
+        fullName: values.fullName,
+        email: values.email,
+        role: values.role,
+        password: values.password,
+        companyName:
+          values.role === 'CompanyAdmin' && values.companyName?.trim()
+            ? values.companyName.trim()
+            : undefined,
+      });
+
+      const assignedRole = result.user.roles[0] ?? values.role;
+      loginForm.reset({
+        email: result.user.email,
+        role: assignedRole,
+        password: '',
+      });
+      setShowPassword(false);
+      setRegisterSuccessMessage(
+        `${result.message} Enter your work email, password, and role (${ROLE_META[assignedRole].label}) to sign in.`,
+      );
+      setModeOverride('login');
+      navigate('/login', { replace: true });
     } catch (err) {
       const parsed = parseApiError(err, 'Registration failed.');
       setApiError(
@@ -214,10 +238,23 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
               </h1>
               <p className="mt-1 text-xs text-[#64748B]">
                 {mode === 'register'
-                  ? 'Select your role to launch your role-specific management dashboard.'
-                  : 'Enter your company email and password to access your dashboard.'}
+                  ? 'Select any role to create your account, then sign in with your email, password, and role.'
+                  : 'Enter your company email, password, and registered role to open your dashboard.'}
               </p>
             </div>
+
+            {registerSuccessMessage && (
+              <div
+                role="status"
+                className="mt-4 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-900"
+              >
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <div>
+                  <div className="font-semibold">Registration complete</div>
+                  <div className="mt-0.5">{registerSuccessMessage}</div>
+                </div>
+              </div>
+            )}
 
             {apiError && (
               <div
@@ -298,20 +335,42 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
                     {...registerForm.register('role')}
                     className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none transition focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
                   >
-                    {APP_ROLES.map((role) => {
-                      const disabled = role === 'CompanyAdmin' && adminSelfRegisterLocked;
-                      return (
-                        <option key={role} value={role} disabled={disabled}>
-                          {ROLE_META[role].label}
-                          {disabled ? ' (Admin invite only)' : ''}
-                        </option>
-                      );
-                    })}
+                    {APP_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {ROLE_META[role].label}
+                      </option>
+                    ))}
                   </select>
                   <p className="mt-1 text-[11px] text-[#64748B]">
                     {ROLE_META[selectedRegisterRole]?.scope}
                   </p>
                 </div>
+
+                {selectedRegisterRole === 'CompanyAdmin' && (
+                  <div>
+                    <label
+                      htmlFor="reg-companyName"
+                      className="block text-xs font-semibold text-[#172B4D]"
+                    >
+                      Company / Organization Name
+                    </label>
+                    <input
+                      id="reg-companyName"
+                      type="text"
+                      placeholder="e.g. Horizon Civil & Contractors"
+                      {...registerForm.register('companyName')}
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none transition focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
+                    />
+                    <p className="mt-1 text-[11px] text-[#64748B]">
+                      Optional — names your live company workspace right away.
+                    </p>
+                    {registerForm.formState.errors.companyName && (
+                      <p className="mt-1 text-xs text-rose-700">
+                        {registerForm.formState.errors.companyName.message}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label
@@ -414,6 +473,29 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
                       {loginForm.formState.errors.password.message}
                     </p>
                   )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="login-role"
+                    className="block text-xs font-semibold text-[#172B4D]"
+                  >
+                    Account Role
+                  </label>
+                  <select
+                    id="login-role"
+                    {...loginForm.register('role')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none transition focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
+                  >
+                    {APP_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {ROLE_META[role].label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-[#64748B]">
+                    {ROLE_META[selectedLoginRole]?.scope}
+                  </p>
                 </div>
 
                 <Button

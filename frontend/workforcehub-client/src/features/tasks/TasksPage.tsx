@@ -13,12 +13,27 @@ import { Card } from '../../components/ui/Card';
 import { DetailDrawer } from '../../components/ui/DetailDrawer';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState } from '../../components/ui/StateViews';
-import {
-  SAMPLE_TASKS,
-  type KanbanStatus,
-  type PriorityLevel,
-  type SampleTask,
-} from '../../data/workforceSampleData';
+
+type KanbanStatus = 'Pending' | 'In Progress' | 'Review' | 'Completed';
+type PriorityLevel = 'Critical' | 'High' | 'Medium' | 'Low';
+
+interface TaskItem {
+  id: string;
+  code: string;
+  projectCode: string;
+  projectName: string;
+  title: string;
+  description: string;
+  status: KanbanStatus;
+  priority: PriorityLevel;
+  assignee: string;
+  assigneeRole: string;
+  dueDate: string;
+  isOverdue: boolean;
+  subtasksDone: number;
+  subtasksTotal: number;
+  comments: { author: string; timestamp: string; text: string }[];
+}
 
 const KANBAN_COLUMNS: { status: KanbanStatus; label: string; dotClass: string }[] = [
   { status: 'Pending', label: 'Pending', dotClass: 'bg-slate-400' },
@@ -35,7 +50,7 @@ const PRIORITY_BADGE: Record<PriorityLevel, BadgeVariant> = {
 };
 
 export function TasksPage() {
-  const [tasks, setTasks] = useState<SampleTask[]>(SAMPLE_TASKS);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'All' | PriorityLevel>('All');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -106,7 +121,12 @@ export function TasksPage() {
         </div>
       </Card>
 
-      {filteredTasks.length === 0 ? (
+      {tasks.length === 0 ? (
+        <EmptyState
+          title="No project tasks created yet"
+          description="Task assignments, Kanban workflows, and manager approvals activate in Phase 4 once tasks are created for your company projects."
+        />
+      ) : filteredTasks.length === 0 ? (
         <EmptyState
           title="No tasks match filters"
           description="Adjust your search query or priority filter to display tasks."

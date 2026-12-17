@@ -38,6 +38,9 @@ public sealed record RegisterRequest
     [Required]
     [StringLength(50)]
     public string Role { get; init; } = string.Empty;
+
+    [StringLength(150)]
+    public string? CompanyName { get; init; }
 }
 
 public sealed record LoginRequest
@@ -50,6 +53,9 @@ public sealed record LoginRequest
     [Required]
     [StringLength(128, MinimumLength = 1)]
     public string Password { get; init; } = string.Empty;
+
+    [StringLength(50)]
+    public string? Role { get; init; }
 }
 
 public sealed record RefreshTokenRequest
@@ -105,6 +111,11 @@ public sealed record UserProfileDto(
     bool IsActive,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? LastLoginAtUtc);
+
+public sealed record RegisterResultDto(
+    UserProfileDto User,
+    string? CompanyName,
+    string Message);
 
 public sealed record AuthSessionDto(
     string AccessToken,

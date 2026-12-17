@@ -67,12 +67,11 @@ public sealed class AuthController(
     [HttpPost("register")]
     [AllowAnonymous]
     [EnableRateLimiting(ServiceCollectionExtensions.AuthRateLimitPolicy)]
-    [ProducesResponseType<AuthSessionDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<RegisterResultDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<AuthSessionDto>> Register(
+    public async Task<ActionResult<RegisterResultDto>> Register(
         [FromBody] RegisterRequest request,
         CancellationToken cancellationToken)
     {
@@ -81,16 +80,7 @@ public sealed class AuthController(
             return DatabaseNotConfiguredProblem();
         }
 
-        var result = await authService.RegisterAsync(
-            request,
-            GetClientIpAddress(),
-            cancellationToken);
-
-        if (result.IsSuccess && result.Value is not null)
-        {
-            AppendRefreshCookie(result.Value.RefreshToken, result.Value.RefreshTokenExpiresAtUtc);
-        }
-
+        var result = await authService.RegisterAsync(request, cancellationToken);
         return ToActionResult(result, StatusCodes.Status201Created);
     }
 

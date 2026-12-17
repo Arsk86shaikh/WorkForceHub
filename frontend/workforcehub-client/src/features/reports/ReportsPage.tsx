@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { BarChart3 } from 'lucide-react';
 import {
   Bar,
@@ -11,17 +12,56 @@ import {
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { SAMPLE_PROJECTS } from '../../data/workforceSampleData';
+import { EmptyState, LoadingState } from '../../components/ui/StateViews';
 import { useAuth } from '../auth/useAuth';
+import { workforceApi } from '../employees/workforceApi';
+import { projectsApi } from '../projects/projectsApi';
 
 export function ReportsPage() {
   const { user } = useAuth();
-  const isClient = user?.roles.includes('Client') ?? false;
-  const scopedProjects = isClient ? SAMPLE_PROJECTS.slice(0, 2) : SAMPLE_PROJECTS;
+  const primaryRole = user?.roles[0] ?? 'Worker';
+  const isClient = primaryRole === 'Client';
+  const canReadDirectory =
+    primaryRole === 'CompanyAdmin' ||
+    primaryRole === 'ProjectManager' ||
+    primaryRole === 'Supervisor';
 
-  const progressChart = scopedProjects.map((p) => ({
-    code: p.code.replace('PRJ-2026-', '#'),
-    progress: p.progress,
+  const projectsQuery = useQuery({
+    queryKey: ['reports', 'projects', user?.id],
+    queryFn: () => projectsApi.listProjects({ page: 1, pageSize: 50 }),
+    enabled: Boolean(user),
+  });
+
+  const teamsQuery = useQuery({
+    queryKey: ['reports', 'teams'],
+    queryFn: () => workforceApi.listTeams(false),
+    enabled: Boolean(user) && canReadDirectory,
+    retry: false,
+  });
+
+  const departmentsQuery = useQuery({
+    queryKey: ['reports', 'departments'],
+    queryFn: () => workforceApi.listDepartments(false),
+    enabled: Boolean(user) && !isClient,
+    retry: false,
+  });
+
+  if (projectsQuery.isLoading) {
+    return <LoadingState message="Loading live authorization reports..." />;
+  }
+
+  const projects = projectsQuery.data?.items ?? [];
+  const teams = teamsQuery.data ?? [];
+  const departments = departmentsQuery.data ?? [];
+
+  const progressChart = projects.map((p) => ({
+    code: p.projectCode,
+    progress: p.progressPercent,
+  }));
+
+  const teamChart = teams.map((t) => ({
+    name: t.name,
+    members: t.members.filter((m) => m.isActive).length,
   }));
 
   return (
@@ -31,33 +71,100 @@ export function ReportsPage() {
         description={
           isClient
             ? 'Progress summary scoped strictly to your explicitly linked client projects.'
-            : 'Role-scoped delivery progress, utilization, and workforce summary reports.'
+            : 'Role-scoped delivery progress, team connections, and department capacity reports.'
         }
         actions={
           <Badge variant="neutral">
             <BarChart3 className="h-3.5 w-3.5" />
-            Authorized Scope
+            Live Authorized Scope
           </Badge>
         }
       />
 
-      <Card>
-        <CardHeader
-          title="Project Completion Comparison"
-          description="Percentage completion across authorized project packages"
+      {progressChart.length === 0 ? (
+        <EmptyState
+          title="No project completion metrics yet"
+          description="Live project charts appear automatically once authorized projects are created for your company."
         />
-        <div className="h-64 p-4">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={progressChart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="code" tick={{ fontSize: 11, fill: '#64748B' }} />
-              <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
-              <Tooltip />
-              <Bar dataKey="progress" name="Completion %" fill="#0D9488" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+      ) : (
+        <Card>
+          <CardHeader
+            title="Project Completion Comparison"
+            description="Percentage completion across live authorized projects"
+          />
+          <div className="h-64 p-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={progressChart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="code" tick={{ fontSize: 11, fill: '#64748B' }} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
+                <Tooltip />
+                <Bar dataKey="progress" name="Completion %" fill="#0D9488" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      )}
+
+      {!isClient && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader
+              title="Connected Team Roster Size"
+              description="Active connected members per team"
+            />
+            {teamChart.length === 0 ? (
+              <div className="p-5 text-xs text-[#64748B]">
+                No teams recorded yet in your organization.
+              </div>
+            ) : (
+              <div className="h-64 p-4">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={teamChart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <Tooltip />
+                    <Bar
+                      dataKey="members"
+                      name="Connected Members"
+                      fill="#142D4E"
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </Card>
+
+          <Card className="overflow-hidden">
+            <CardHeader
+              title="Department Staffing Summary"
+              description="Active employee allocation across company departments"
+            />
+            {departments.length === 0 ? (
+              <div className="p-5 text-xs text-[#64748B]">
+                No departments created yet in your organization.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E2E8F0]">
+                {departments.map((dept) => (
+                  <div
+                    key={dept.id}
+                    className="flex items-center justify-between px-5 py-3 text-xs"
+                  >
+                    <div>
+                      <span className="font-semibold text-[#172B4D]">{dept.name}</span>
+                      <span className="ml-2 text-[#64748B]">({dept.code})</span>
+                    </div>
+                    <Badge variant="neutral">{dept.activeEmployeeCount} active</Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
         </div>
-      </Card>
+      )}
     </div>
   );
 }

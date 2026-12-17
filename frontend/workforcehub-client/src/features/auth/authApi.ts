@@ -3,6 +3,7 @@ import type {
   AppRole,
   AuthSession,
   PagedResult,
+  RegisterResult,
   SetupStatus,
   UserProfile,
 } from '../../types/auth';
@@ -12,6 +13,7 @@ import type { HealthStatus } from '../../types/health';
 export interface LoginPayload {
   email: string;
   password: string;
+  role: AppRole;
 }
 
 export interface BootstrapAdminPayload {
@@ -25,6 +27,7 @@ export interface RegisterPayload {
   email: string;
   password: string;
   role: AppRole;
+  companyName?: string | null;
 }
 
 export interface CreateUserPayload {
@@ -55,8 +58,8 @@ export const authApi = {
     return data;
   },
 
-  async register(payload: RegisterPayload): Promise<AuthSession> {
-    const { data } = await apiClient.post<AuthSession>('/v1/auth/register', payload);
+  async register(payload: RegisterPayload): Promise<RegisterResult> {
+    const { data } = await apiClient.post<RegisterResult>('/v1/auth/register', payload);
     return data;
   },
 
