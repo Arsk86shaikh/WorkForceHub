@@ -23,3 +23,9 @@
 - `GET /api/v1/auth/me` — Returns authenticated active user profile and roles (`401` if unauthenticated, expired, or deactivated).
 - `POST /api/v1/auth/change-password` — Validates current password, updates password, and revokes all active refresh tokens (`204 No Content`).
 - `GET /api/v1/auth/users`, `POST /api/v1/auth/users`, `PATCH /api/v1/auth/users/{id}/status` — `CompanyAdmin`-only (`403` for non-admin roles) paginated user listing, provisioning across all 5 blueprint roles, and immediate account activation/deactivation.
+
+## Implemented Phase 2 Company & Workforce Endpoints
+- `GET /api/v1/company`, `PUT /api/v1/company` — Reads company profile/locale defaults (internal roles; `403` for `Client`) and updates company profile (`CompanyAdmin` only).
+- `GET /api/v1/departments`, `POST /api/v1/departments`, `PUT /api/v1/departments/{id}`, `PATCH /api/v1/departments/{id}/status` — Lists company departments with active employee counts and lets `CompanyAdmin` create/edit/toggle activation (`409` on duplicate code).
+- `GET /api/v1/employees`, `GET /api/v1/employees/{id}`, `POST /api/v1/employees`, `PUT /api/v1/employees/{id}`, `PATCH /api/v1/employees/{id}/status` — Paginated, searchable, sortable workforce directory (`CompanyAdmin`/`ProjectManager`/`Supervisor` read; `CompanyAdmin` create/edit/soft-deactivate while preserving records and rejecting `Client` login user links).
+- `GET /api/v1/teams`, `GET /api/v1/teams/{id}`, `POST /api/v1/teams`, `PUT /api/v1/teams/{id}`, `POST /api/v1/teams/{id}/members`, `PATCH /api/v1/teams/{id}/members/{memberId}/end` — Team management and time-bounded crew assignments (`CompanyAdmin`/`ProjectManager` write, `Supervisor` read), blocking overlapping duplicate memberships (`409`) and surfacing concurrent cross-team workload warnings.

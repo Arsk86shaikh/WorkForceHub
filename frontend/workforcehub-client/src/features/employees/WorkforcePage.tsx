@@ -1,86 +1,271 @@
-import { useMemo, useState } from 'react';
-import { Briefcase, Mail, Phone, Search, ShieldCheck, Users } from 'lucide-react';
+import { useState } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Briefcase,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserX,
+  Users,
+} from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
 import { Badge, type BadgeVariant } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { DetailDrawer } from '../../components/ui/DetailDrawer';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { EmptyState } from '../../components/ui/StateViews';
-import { SAMPLE_WORKERS, type AvailabilityStatus } from '../../data/workforceSampleData';
+import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
+import type { AvailabilityStatus, Employee, EmploymentStatus } from '../../types/workforce';
+import { parseApiError, type ParsedApiError } from '../../utils/errorParser';
+import { authApi } from '../auth/authApi';
 import { UserDirectoryPage } from '../auth/UserDirectoryPage';
 import { useAuth } from '../auth/useAuth';
+import { workforceApi } from './workforceApi';
 
-const AVAILABILITY_BADGE: Record<AvailabilityStatus, BadgeVariant> = {
-  'On Site': 'teal',
-  Available: 'success',
-  Assigned: 'info',
-  'On Leave': 'warning',
+const AVAILABILITY_LABELS: Record<AvailabilityStatus, { label: string; badge: BadgeVariant }> = {
+  OnSite: { label: 'On Site', badge: 'teal' },
+  Available: { label: 'Available', badge: 'success' },
+  Assigned: { label: 'Assigned', badge: 'info' },
+  OnLeave: { label: 'On Leave', badge: 'warning' },
+  Unavailable: { label: 'Unavailable', badge: 'neutral' },
 };
+
+const employeeSchema = z.object({
+  employeeCode: z.string().trim().min(2, 'Employee code is required.').max(30),
+  fullName: z.string().trim().min(2, 'Full name is required.').max(150),
+  email: z.email('Enter a valid work email address.'),
+  phone: z.string().max(40).optional().or(z.literal('')),
+  departmentId: z.string().optional().or(z.literal('')),
+  managerEmployeeId: z.string().optional().or(z.literal('')),
+  userId: z.string().optional().or(z.literal('')),
+  designation: z.string().trim().min(2, 'Designation is required.').max(100),
+  workLocation: z.string().max(120).optional().or(z.literal('')),
+  skillsText: z.string().max(500).optional().or(z.literal('')),
+  availability: z.enum(['Available', 'Assigned', 'OnSite', 'OnLeave', 'Unavailable']),
+});
+
+type EmployeeFormValues = z.infer<typeof employeeSchema>;
 
 export function WorkforcePage() {
   const { user } = useAuth();
   const isAdmin = user?.roles.includes('CompanyAdmin') ?? false;
+  const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<'directory' | 'accounts'>('directory');
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [departmentFilter, setDepartmentFilter] = useState('All');
-  const [availabilityFilter, setAvailabilityFilter] = useState<'All' | AvailabilityStatus>('All');
+  const [departmentFilter, setDepartmentFilter] = useState('');
+  const [availabilityFilter, setAvailabilityFilter] = useState<'' | AvailabilityStatus>('');
+  const [statusFilter, setStatusFilter] = useState<'' | EmploymentStatus>('');
 
-  const departments = useMemo(
-    () => ['All', ...Array.from(new Set(SAMPLE_WORKERS.map((w) => w.department)))],
-    [],
-  );
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+  const [formError, setFormError] = useState<ParsedApiError | null>(null);
+  const [actionError, setActionError] = useState<ParsedApiError | null>(null);
 
-  const filteredWorkers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return SAMPLE_WORKERS.filter((w) => {
-      const matchesSearch =
-        !q ||
-        w.fullName.toLowerCase().includes(q) ||
-        w.employeeCode.toLowerCase().includes(q) ||
-        w.designation.toLowerCase().includes(q) ||
-        w.team.toLowerCase().includes(q) ||
-        w.skills.some((s) => s.toLowerCase().includes(q));
-      const matchesDept = departmentFilter === 'All' || w.department === departmentFilter;
-      const matchesAvail =
-        availabilityFilter === 'All' || w.availability === availabilityFilter;
-      return matchesSearch && matchesDept && matchesAvail;
+  const employeesQuery = useQuery({
+    queryKey: [
+      'employees',
+      page,
+      search,
+      departmentFilter,
+      availabilityFilter,
+      statusFilter,
+    ],
+    queryFn: () =>
+      workforceApi.listEmployees({
+        page,
+        pageSize: 12,
+        search: search.trim() || undefined,
+        departmentId: departmentFilter || undefined,
+        availability: availabilityFilter || undefined,
+        employmentStatus: statusFilter || undefined,
+      }),
+    enabled: tab === 'directory',
+  });
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', 'active'],
+    queryFn: () => workforceApi.listDepartments(false),
+    enabled: tab === 'directory',
+  });
+
+  const activeManagersQuery = useQuery({
+    queryKey: ['employees', 'active-options'],
+    queryFn: () =>
+      workforceApi.listEmployees({ page: 1, pageSize: 50, employmentStatus: 'Active' }),
+    enabled: isAdmin && drawerOpen,
+  });
+
+  const linkableUsersQuery = useQuery({
+    queryKey: ['auth-users', 'link-options'],
+    queryFn: () => authApi.listUsers(1, 50),
+    enabled: isAdmin && drawerOpen,
+  });
+
+  const form = useForm<EmployeeFormValues>({
+    resolver: zodResolver(employeeSchema),
+    defaultValues: {
+      employeeCode: '',
+      fullName: '',
+      email: '',
+      phone: '',
+      departmentId: '',
+      managerEmployeeId: '',
+      userId: '',
+      designation: '',
+      workLocation: '',
+      skillsText: '',
+      availability: 'Available',
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (values: EmployeeFormValues) => {
+      const payload = {
+        employeeCode: values.employeeCode,
+        fullName: values.fullName,
+        email: values.email,
+        phone: values.phone?.trim() || null,
+        departmentId: values.departmentId || null,
+        managerEmployeeId: values.managerEmployeeId || null,
+        userId: values.userId || null,
+        designation: values.designation,
+        workLocation: values.workLocation?.trim() || null,
+        skills: (values.skillsText ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        availability: values.availability,
+      };
+      return editingEmployee
+        ? workforceApi.updateEmployee(editingEmployee.id, payload)
+        : workforceApi.createEmployee(payload);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['employees'] });
+      await queryClient.invalidateQueries({ queryKey: ['departments'] });
+      await queryClient.invalidateQueries({ queryKey: ['teams'] });
+      setFormError(null);
+      setDrawerOpen(false);
+      setEditingEmployee(null);
+    },
+    onError: (err) => {
+      setFormError(parseApiError(err, 'Could not save employee record.'));
+    },
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      workforceApi.updateEmployeeStatus(id, isActive, 'Available'),
+    onSuccess: async () => {
+      setActionError(null);
+      await queryClient.invalidateQueries({ queryKey: ['employees'] });
+      await queryClient.invalidateQueries({ queryKey: ['departments'] });
+    },
+    onError: (err) => {
+      setActionError(parseApiError(err, 'Could not update employee status.'));
+    },
+  });
+
+  function openCreateDrawer() {
+    setEditingEmployee(null);
+    setFormError(null);
+    form.reset({
+      employeeCode: '',
+      fullName: '',
+      email: '',
+      phone: '',
+      departmentId: '',
+      managerEmployeeId: '',
+      userId: '',
+      designation: '',
+      workLocation: '',
+      skillsText: '',
+      availability: 'Available',
     });
-  }, [search, departmentFilter, availabilityFilter]);
+    setDrawerOpen(true);
+  }
+
+  function openEditDrawer(emp: Employee) {
+    setEditingEmployee(emp);
+    setFormError(null);
+    form.reset({
+      employeeCode: emp.employeeCode,
+      fullName: emp.fullName,
+      email: emp.email,
+      phone: emp.phone ?? '',
+      departmentId: emp.departmentId ?? '',
+      managerEmployeeId: emp.managerEmployeeId ?? '',
+      userId: emp.userId ?? '',
+      designation: emp.designation,
+      workLocation: emp.workLocation ?? '',
+      skillsText: emp.skills.join(', '),
+      availability: emp.availability,
+    });
+    setDrawerOpen(true);
+  }
+
+  const paged = employeesQuery.data;
+  const employees = paged?.items ?? [];
+  const totalPages = paged ? Math.max(1, Math.ceil(paged.totalCount / paged.pageSize)) : 1;
+  const departments = departmentsQuery.data ?? [];
+  const linkableUsers = (linkableUsersQuery.data?.items ?? []).filter(
+    (u) => !u.roles.includes('Client'),
+  );
+  const managerOptions = (activeManagersQuery.data?.items ?? []).filter(
+    (m) => m.id !== editingEmployee?.id,
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Workforce"
-        description="Search site personnel, skill certifications, team allocations, and system accounts."
+        description="Search site personnel, departments, skills, reporting managers, and user accounts."
         actions={
-          isAdmin ? (
-            <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-1">
-              <button
-                type="button"
-                onClick={() => setTab('directory')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  tab === 'directory'
-                    ? 'bg-[#0D9488] text-white'
-                    : 'text-[#64748B] hover:text-[#172B4D]'
-                }`}
-              >
-                <Users className="h-3.5 w-3.5" />
-                Worker Directory
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('accounts')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  tab === 'accounts'
-                    ? 'bg-[#0D9488] text-white'
-                    : 'text-[#64748B] hover:text-[#172B4D]'
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                User Accounts
-              </button>
-            </div>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && tab === 'directory' && (
+              <Button variant="primary" size="sm" onClick={openCreateDrawer}>
+                <Plus className="h-3.5 w-3.5" />
+                Add Employee
+              </Button>
+            )}
+            {isAdmin && (
+              <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => setTab('directory')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    tab === 'directory'
+                      ? 'bg-[#0D9488] text-white'
+                      : 'text-[#64748B] hover:text-[#172B4D]'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Worker Directory
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('accounts')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    tab === 'accounts'
+                      ? 'bg-[#0D9488] text-white'
+                      : 'text-[#64748B] hover:text-[#172B4D]'
+                  }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  User Accounts
+                </button>
+              </div>
+            )}
+          </div>
         }
       />
 
@@ -90,134 +275,478 @@ export function WorkforcePage() {
         <>
           <Card className="p-4">
             <div className="grid gap-3 md:grid-cols-12">
-              <div className="relative md:col-span-6">
+              <div className="relative md:col-span-5">
                 <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#64748B]" />
                 <input
                   type="search"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search by name, code, designation, team, or skill..."
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search name, code, designation, skill, location..."
                   className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] py-2 pr-3 pl-9 text-sm text-[#172B4D] outline-none focus:border-[#0D9488] focus:bg-white"
                 />
               </div>
               <div className="md:col-span-3">
                 <select
                   value={departmentFilter}
-                  onChange={(e) => setDepartmentFilter(e.target.value)}
+                  onChange={(e) => {
+                    setDepartmentFilter(e.target.value);
+                    setPage(1);
+                  }}
                   aria-label="Filter by department"
                   className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
                 >
+                  <option value="">All Departments</option>
                   {departments.map((d) => (
-                    <option key={d} value={d}>
-                      {d === 'All' ? 'All Departments' : d}
+                    <option key={d.id} value={d.id}>
+                      {d.name}
                     </option>
                   ))}
                 </select>
               </div>
-              <div className="md:col-span-3">
+              <div className="md:col-span-2">
                 <select
                   value={availabilityFilter}
-                  onChange={(e) =>
-                    setAvailabilityFilter(e.target.value as 'All' | AvailabilityStatus)
-                  }
+                  onChange={(e) => {
+                    setAvailabilityFilter(e.target.value as '' | AvailabilityStatus);
+                    setPage(1);
+                  }}
                   aria-label="Filter by availability"
                   className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
                 >
-                  <option value="All">All Availability</option>
-                  <option value="On Site">On Site</option>
+                  <option value="">All Availability</option>
+                  <option value="OnSite">On Site</option>
                   <option value="Assigned">Assigned</option>
                   <option value="Available">Available</option>
-                  <option value="On Leave">On Leave</option>
+                  <option value="OnLeave">On Leave</option>
+                  <option value="Unavailable">Unavailable</option>
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value as '' | EmploymentStatus);
+                    setPage(1);
+                  }}
+                  aria-label="Filter by employment status"
+                  className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                >
+                  <option value="">All Status</option>
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
                 </select>
               </div>
             </div>
           </Card>
 
-          {filteredWorkers.length === 0 ? (
+          {actionError && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+              <div className="font-semibold">{actionError.title}</div>
+              <div>{actionError.detail}</div>
+            </div>
+          )}
+
+          {employeesQuery.isLoading ? (
+            <LoadingState message="Loading workforce directory..." />
+          ) : employeesQuery.isError ? (
+            <ErrorState
+              title="Could not load workforce directory"
+              message={parseApiError(employeesQuery.error).detail}
+              onRetry={() => void employeesQuery.refetch()}
+            />
+          ) : employees.length === 0 ? (
             <EmptyState
-              title="No matching personnel"
-              description="Try clearing the search query or availability filter."
+              title="No matching employees found"
+              description="Add an employee record or adjust your search and filter selections."
               action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setSearch('');
-                    setDepartmentFilter('All');
-                    setAvailabilityFilter('All');
-                  }}
-                >
-                  Clear filters
-                </Button>
+                isAdmin ? (
+                  <Button variant="primary" size="sm" onClick={openCreateDrawer}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Add First Employee
+                  </Button>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSearch('');
+                      setDepartmentFilter('');
+                      setAvailabilityFilter('');
+                      setStatusFilter('');
+                      setPage(1);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )
               }
             />
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {filteredWorkers.map((worker) => (
-                <Card key={worker.id} className="flex flex-col justify-between p-5">
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
+            <>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {employees.map((worker) => {
+                  const availMeta = AVAILABILITY_LABELS[worker.availability];
+                  const isInactive = worker.employmentStatus === 'Inactive';
+                  return (
+                    <Card key={worker.id} className="flex flex-col justify-between p-5">
                       <div>
-                        <span className="tabular-nums text-[11px] font-semibold text-[#0D9488]">
-                          {worker.employeeCode}
-                        </span>
-                        <h3 className="text-base font-semibold text-[#172B4D]">
-                          {worker.fullName}
-                        </h3>
-                        <p className="text-xs text-[#64748B]">{worker.designation}</p>
-                      </div>
-                      <Badge variant={AVAILABILITY_BADGE[worker.availability]} dot>
-                        {worker.availability}
-                      </Badge>
-                    </div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="tabular-nums text-[11px] font-semibold text-[#0D9488]">
+                              {worker.employeeCode}
+                            </span>
+                            <h3 className="text-base font-semibold text-[#172B4D]">
+                              {worker.fullName}
+                            </h3>
+                            <p className="text-xs text-[#64748B]">{worker.designation}</p>
+                          </div>
+                          <div className="flex flex-col items-end gap-1">
+                            <Badge variant={isInactive ? 'neutral' : availMeta.badge} dot>
+                              {isInactive ? 'Inactive' : availMeta.label}
+                            </Badge>
+                          </div>
+                        </div>
 
-                    <div className="mt-4 space-y-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#64748B]">Team</span>
-                        <span className="font-medium text-[#172B4D]">{worker.team}</span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#64748B]">Department</span>
-                        <span className="font-medium text-[#172B4D]">{worker.department}</span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#64748B]">Project</span>
-                        <span className="truncate font-medium text-[#172B4D]">
-                          {worker.activeProject}
-                        </span>
-                      </div>
-                    </div>
+                        <div className="mt-4 space-y-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B]">Department</span>
+                            <span className="font-medium text-[#172B4D]">
+                              {worker.departmentName ?? 'Unassigned'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#64748B]">Active Teams</span>
+                            <span className="tabular-nums font-medium text-[#172B4D]">
+                              {worker.activeTeamCount}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 text-[#64748B]">
+                              <MapPin className="h-3 w-3" />
+                              Location
+                            </span>
+                            <span className="truncate font-medium text-[#172B4D]">
+                              {worker.workLocation ?? 'Not set'}
+                            </span>
+                          </div>
+                        </div>
 
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {worker.skills.map((skill) => (
-                        <span
-                          key={skill}
-                          className="rounded border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px] font-medium text-[#172B4D]"
-                        >
-                          {skill}
-                        </span>
-                      ))}
-                    </div>
+                        {worker.skills.length > 0 && (
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {worker.skills.map((skill) => (
+                              <span
+                                key={skill}
+                                className="rounded border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px] font-medium text-[#172B4D]"
+                              >
+                                {skill}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
+                          <span className="inline-flex items-center gap-1">
+                            <Briefcase className="h-3 w-3" />
+                            Reports to: {worker.managerName ?? 'Operations Lead'}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span title={worker.email} className="inline-flex items-center gap-1">
+                              <Mail className="h-3 w-3" />
+                            </span>
+                            {worker.phone && (
+                              <span title={worker.phone} className="inline-flex items-center gap-1">
+                                <Phone className="h-3 w-3" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {isAdmin && (
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => openEditDrawer(worker)}
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={statusMutation.isPending}
+                              onClick={() =>
+                                statusMutation.mutate({
+                                  id: worker.id,
+                                  isActive: isInactive,
+                                })
+                              }
+                            >
+                              {isInactive ? (
+                                <>
+                                  <UserCheck className="h-3 w-3" />
+                                  Reactivate
+                                </>
+                              ) : (
+                                <>
+                                  <UserX className="h-3 w-3" />
+                                  Deactivate
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+
+              {paged && totalPages > 1 && (
+                <div className="flex items-center justify-between text-xs text-[#64748B]">
+                  <span>
+                    Page <strong className="text-[#172B4D]">{paged.page}</strong> of {totalPages} (
+                    {paged.totalCount} total)
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={paged.page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={paged.page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Next
+                    </Button>
                   </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 text-[11px] text-[#64748B]">
-                    <span className="inline-flex items-center gap-1">
-                      <Briefcase className="h-3 w-3" />
-                      Reports to: {worker.reportingManager}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span title={worker.email} className="inline-flex items-center gap-1">
-                        <Mail className="h-3 w-3" />
-                      </span>
-                      <span title={worker.phone} className="inline-flex items-center gap-1">
-                        <Phone className="h-3 w-3" />
-                      </span>
-                    </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
+                </div>
+              )}
+            </>
           )}
+
+          <DetailDrawer
+            open={drawerOpen}
+            title={editingEmployee ? `Edit ${editingEmployee.fullName}` : 'Add Employee'}
+            subtitle="Workforce Record"
+            onClose={() => setDrawerOpen(false)}
+          >
+            <form
+              onSubmit={form.handleSubmit((values) => saveMutation.mutate(values))}
+              className="space-y-4"
+              noValidate
+            >
+              {formError && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+                  <div className="font-semibold">{formError.title}</div>
+                  <div>{formError.detail}</div>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-[#172B4D]">
+                    Employee Code
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="EMP-101"
+                    {...form.register('employeeCode')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm uppercase text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  />
+                  {form.formState.errors.employeeCode && (
+                    <p className="mt-1 text-xs text-rose-700">
+                      {form.formState.errors.employeeCode.message}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#172B4D]">
+                    Availability
+                  </label>
+                  <select
+                    {...form.register('availability')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  >
+                    <option value="Available">Available</option>
+                    <option value="Assigned">Assigned</option>
+                    <option value="OnSite">On Site</option>
+                    <option value="OnLeave">On Leave</option>
+                    <option value="Unavailable">Unavailable</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#172B4D]">Full Name</label>
+                <input
+                  type="text"
+                  placeholder="Rohan Kulkarni"
+                  {...form.register('fullName')}
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                />
+                {form.formState.errors.fullName && (
+                  <p className="mt-1 text-xs text-rose-700">
+                    {form.formState.errors.fullName.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-[#172B4D]">Email</label>
+                  <input
+                    type="email"
+                    placeholder="rohan@company.com"
+                    {...form.register('email')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  />
+                  {form.formState.errors.email && (
+                    <p className="mt-1 text-xs text-rose-700">
+                      {form.formState.errors.email.message}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#172B4D]">Phone</label>
+                  <input
+                    type="text"
+                    placeholder="+91 98200 11223"
+                    {...form.register('phone')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-[#172B4D]">Designation</label>
+                  <input
+                    type="text"
+                    placeholder="Senior Site Engineer"
+                    {...form.register('designation')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  />
+                  {form.formState.errors.designation && (
+                    <p className="mt-1 text-xs text-rose-700">
+                      {form.formState.errors.designation.message}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#172B4D]">
+                    Work Location
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="North Substation Site"
+                    {...form.register('workLocation')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-[#172B4D]">Department</label>
+                  <select
+                    {...form.register('departmentId')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  >
+                    <option value="">Unassigned</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#172B4D]">
+                    Reporting Manager
+                  </label>
+                  <select
+                    {...form.register('managerEmployeeId')}
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  >
+                    <option value="">None / Operations Lead</option>
+                    {managerOptions.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName} ({m.employeeCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#172B4D]">
+                  Linked Login Account (Optional)
+                </label>
+                <select
+                  {...form.register('userId')}
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                >
+                  <option value="">No linked login user</option>
+                  {linkableUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName} ({u.email}) — {u.roles[0]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#172B4D]">
+                  Skills (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  placeholder="OSHA 30, Structural Rigging, Concrete QA"
+                  {...form.register('skillsText')}
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={saveMutation.isPending}
+                >
+                  {saveMutation.isPending
+                    ? 'Saving...'
+                    : editingEmployee
+                      ? 'Save Changes'
+                      : 'Create Employee'}
+                </Button>
+              </div>
+            </form>
+          </DetailDrawer>
         </>
       )}
     </div>
