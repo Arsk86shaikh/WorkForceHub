@@ -150,8 +150,7 @@ export function AppShell() {
   const primaryRole = (user?.roles[0] ?? 'Worker') as AppRole;
   const roleMeta = ROLE_META[primaryRole] ?? ROLE_META.Worker;
   const isClientRole = primaryRole === 'Client';
-  const isInMemoryMode = health?.storage === 'in_memory';
-  const workspaceOnline = health?.database === 'connected' && !isInMemoryMode;
+  const workspaceOnline = health?.database === 'connected';
   const dashboardRoute = getDashboardRouteForRole(primaryRole);
 
   const companyQuery = useQuery({
@@ -282,41 +281,26 @@ export function AppShell() {
             <div className="mb-2.5 flex items-center justify-between rounded-md bg-black/20 px-2.5 py-2 text-[11px]">
               <span className="flex items-center gap-1.5 text-slate-300">
                 <CheckCircle2 className="h-3.5 w-3.5 text-teal-300" />
-                Database
+                Workspace
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 font-medium ${
-                  isInMemoryMode
-                    ? 'text-amber-300'
-                    : workspaceOnline
-                      ? 'text-emerald-300'
-                      : 'text-slate-300'
+                  workspaceOnline ? 'text-emerald-300' : 'text-slate-300'
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    isInMemoryMode
-                      ? 'bg-amber-400'
-                      : workspaceOnline
-                        ? 'bg-emerald-400'
-                        : 'bg-teal-400'
+                    workspaceOnline ? 'bg-emerald-400' : 'bg-teal-400'
                   }`}
                 />
-                {isInMemoryMode ? 'Temp RAM' : workspaceOnline ? 'Supabase' : 'Offline'}
+                {workspaceOnline ? 'Online' : 'Active'}
               </span>
             </div>
           ) : (
-            <div
-              title={isInMemoryMode ? 'Temporary In-Memory Mode' : 'Supabase Database Connected'}
-              className="mb-2.5 flex justify-center"
-            >
+            <div title="Workspace Active" className="mb-2.5 flex justify-center">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  isInMemoryMode
-                    ? 'bg-amber-400'
-                    : workspaceOnline
-                      ? 'bg-emerald-400'
-                      : 'bg-teal-400'
+                  workspaceOnline ? 'bg-emerald-400' : 'bg-teal-400'
                 }`}
               />
             </div>
