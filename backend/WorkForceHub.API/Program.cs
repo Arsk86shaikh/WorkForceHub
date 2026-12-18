@@ -4,6 +4,8 @@ using WorkForceHub.API.Middleware;
 using WorkForceHub.Infrastructure;
 using WorkForceHub.Infrastructure.Persistence;
 
+DotEnvLoader.LoadForSolution();
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((context, configuration) =>
