@@ -10,6 +10,7 @@ using WorkForceHub.Application.Features.Dashboard;
 using WorkForceHub.Application.Features.Departments;
 using WorkForceHub.Application.Features.Employees;
 using WorkForceHub.Application.Features.Projects;
+using WorkForceHub.Application.Features.Tasks;
 using WorkForceHub.Application.Features.Teams;
 using WorkForceHub.Application.Interfaces;
 using WorkForceHub.Infrastructure.Identity;
@@ -117,6 +118,7 @@ public static class DependencyInjection
         services.AddScoped<ITeamService, TeamService>();
         services.AddScoped<IClientService, ClientService>();
         services.AddScoped<IProjectService, ProjectService>();
+        services.AddScoped<ITaskService, TaskService>();
         services.AddScoped<IDatabaseHealthChecker, PostgresHealthChecker>();
 
         return services;
