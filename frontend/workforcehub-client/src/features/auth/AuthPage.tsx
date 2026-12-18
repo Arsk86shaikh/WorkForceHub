@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Eye,
@@ -59,9 +60,11 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
     isAuthenticated,
     isBootstrapping,
     user,
+    health,
     login,
     register: registerUser,
   } = useAuth();
+  const isInMemoryMode = health?.storage === 'in_memory';
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -131,7 +134,12 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
               detail: 'The workspace server is not ready yet. Please try again shortly.',
               fieldErrors: [],
             }
-          : parsed,
+          : parsed.status === 401 && isInMemoryMode
+            ? {
+                ...parsed,
+                detail: `${parsed.detail} Backend is currently running in temporary in-memory mode — any account registered before the last API restart was cleared. Configure WorkForceHub/backend/.env with your Supabase password to keep accounts permanently.`,
+              }
+            : parsed,
       );
     }
   }
@@ -172,7 +180,12 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
               detail: 'The workspace server is not ready yet. Please try again shortly.',
               fieldErrors: [],
             }
-          : parsed,
+          : parsed.status === 401 && isInMemoryMode
+            ? {
+                ...parsed,
+                detail: `${parsed.detail} Backend is currently running in temporary in-memory mode — any account registered before the last API restart was cleared. Configure WorkForceHub/backend/.env with your Supabase password to keep accounts permanently.`,
+              }
+            : parsed,
       );
     }
   }
@@ -201,7 +214,26 @@ export function AuthPage({ initialMode = 'login' }: AuthPageProps) {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="w-full max-w-md">
+        <div className="w-full max-w-md space-y-4">
+          {isInMemoryMode && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-900"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div>
+                <div className="font-semibold">Temporary In-Memory Database Active</div>
+                <p className="mt-0.5 leading-relaxed">
+                  Supabase is not configured in <code className="font-mono">backend/.env</code>{' '}
+                  yet, so users reset whenever the backend restarts. Copy{' '}
+                  <code className="font-mono">backend/.env.example</code> to{' '}
+                  <code className="font-mono">backend/.env</code>, add your Supabase password, and
+                  restart the API to save accounts permanently in Supabase.
+                </p>
+              </div>
+            </div>
+          )}
+
           <Card className="p-6 shadow-sm sm:p-8">
             <div className="grid grid-cols-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-1">
               <button

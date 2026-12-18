@@ -6,4 +6,5 @@ namespace WorkForceHub.Application.DTOs;
 public sealed record HealthStatusDto(
     string Status,
     string Database,
-    DateTimeOffset TimestampUtc);
+    DateTimeOffset TimestampUtc,
+    string Storage = "postgres");

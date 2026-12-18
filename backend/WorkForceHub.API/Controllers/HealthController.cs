@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WorkForceHub.Application.DTOs;
 using WorkForceHub.Application.Interfaces;
+using WorkForceHub.Infrastructure.Persistence;
 
 namespace WorkForceHub.API.Controllers;
 
@@ -10,7 +11,9 @@ namespace WorkForceHub.API.Controllers;
 /// </summary>
 [ApiController]
 [AllowAnonymous]
-public sealed class HealthController(IDatabaseHealthChecker databaseHealthChecker) : ControllerBase
+public sealed class HealthController(
+    IDatabaseHealthChecker databaseHealthChecker,
+    DatabaseRuntimeOptions runtimeOptions) : ControllerBase
 {
     [HttpGet("/health")]
     [ProducesResponseType<HealthStatusDto>(StatusCodes.Status200OK)]
@@ -51,7 +54,7 @@ public sealed class HealthController(IDatabaseHealthChecker databaseHealthChecke
         return ToDto(state);
     }
 
-    private static HealthStatusDto ToDto(DatabaseHealthState state)
+    private HealthStatusDto ToDto(DatabaseHealthState state)
     {
         var databaseStatus = state switch
         {
@@ -61,6 +64,11 @@ public sealed class HealthController(IDatabaseHealthChecker databaseHealthChecke
         };
 
         var overallStatus = state == DatabaseHealthState.Connected ? "ok" : "degraded";
-        return new HealthStatusDto(overallStatus, databaseStatus, DateTimeOffset.UtcNow);
+        var storage = runtimeOptions.UseLocalFallback
+            ? "in_memory"
+            : state == DatabaseHealthState.Connected
+                ? "postgres"
+                : "unavailable";
+        return new HealthStatusDto(overallStatus, databaseStatus, DateTimeOffset.UtcNow, storage);
     }
 }
