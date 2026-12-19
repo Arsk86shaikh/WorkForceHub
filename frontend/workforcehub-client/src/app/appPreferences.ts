@@ -65,6 +65,9 @@ export type TranslationKey =
   | 'header.manageSubscription'
   | 'header.workspaceOnline'
   | 'header.workspaceActive'
+  | 'sidebar.lightMode'
+  | 'sidebar.darkMode'
+  | 'sidebar.registerStaff'
   | 'users.title'
   | 'users.subtitle'
   | 'users.registerButton'
@@ -105,6 +108,9 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'header.manageSubscription': 'Subscription & Billing',
     'header.workspaceOnline': 'Online',
     'header.workspaceActive': 'Active',
+    'sidebar.lightMode': 'Light Mode',
+    'sidebar.darkMode': 'Dark Mode',
+    'sidebar.registerStaff': 'Register Staff',
     'users.title': 'Company User Accounts & Registration',
     'users.subtitle':
       'Register and manage Project Managers, Supervisors, Employees, Clients, and Admins from one place.',
@@ -145,6 +151,9 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'header.manageSubscription': 'सब्सक्रिप्शन व बिलिंग',
     'header.workspaceOnline': 'ऑनलाइन',
     'header.workspaceActive': 'सक्रिय',
+    'sidebar.lightMode': 'लाइट मोड',
+    'sidebar.darkMode': 'डार्क मोड',
+    'sidebar.registerStaff': 'स्टाफ रजिस्टर करें',
     'users.title': 'कंपनी यूज़र खाते व रजिस्ट्रेशन',
     'users.subtitle':
       'प्रोजेक्ट मैनेजर, सुपरवाइज़र, कर्मचारी, क्लाइंट और एडमिन को यहीं से रजिस्टर व प्रबंधित करें।',
@@ -185,6 +194,9 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'header.manageSubscription': 'सबस्क्रिप्शन व बिलिंग',
     'header.workspaceOnline': 'ऑनलाइन',
     'header.workspaceActive': 'सक्रिय',
+    'sidebar.lightMode': 'लाइट मोड',
+    'sidebar.darkMode': 'डार्क मोड',
+    'sidebar.registerStaff': 'कर्मचारी नोंदणी',
     'users.title': 'कंपनी वापरकर्ता खाती व नोंदणी',
     'users.subtitle':
       'प्रकल्प व्यवस्थापक, पर्यवेक्षक, कर्मचारी, क्लायंट आणि अ‍ॅडमिनची एकाच ठिकाणाहून नोंदणी करा.',
@@ -225,6 +237,9 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'header.manageSubscription': 'الاشتراك والفوترة',
     'header.workspaceOnline': 'متصل',
     'header.workspaceActive': 'نشط',
+    'sidebar.lightMode': 'الوضع الفاتح',
+    'sidebar.darkMode': 'الوضع الداكن',
+    'sidebar.registerStaff': 'تسجيل موظف',
     'users.title': 'حسابات مستخدمي الشركة والتسجيل',
     'users.subtitle':
       'قم بتسجيل وإدارة مديري المشاريع والمشرفين والموظفين والعملاء والمديرين من مكان واحد.',

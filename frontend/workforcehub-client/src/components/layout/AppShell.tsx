@@ -292,12 +292,164 @@ export function AppShell() {
           </nav>
         </div>
 
-        <div className="border-t border-white/10 p-3">
+        <div className="space-y-2 border-t border-white/10 p-3">
+          {isAdmin &&
+            (!isCollapsed ? (
+              <Link
+                to="/users?register=1"
+                onClick={() => setMobileOpen(false)}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9488] px-3 py-2 text-xs font-semibold text-white shadow-[0_2px_8px_rgba(13,148,136,0.3)] transition hover:bg-[#0F766E]"
+                title="Register Project Manager, Supervisor, Employee, or Client"
+              >
+                <UserPlus className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{t('sidebar.registerStaff')}</span>
+              </Link>
+            ) : (
+              <Link
+                to="/users?register=1"
+                onClick={() => setMobileOpen(false)}
+                title={t('sidebar.registerStaff')}
+                className="flex w-full items-center justify-center rounded-lg bg-[#0D9488] p-2 text-white shadow-xs transition hover:bg-[#0F766E]"
+              >
+                <UserPlus className="h-4 w-4" />
+              </Link>
+            ))}
+
+          {!isCollapsed ? (
+            <div className="space-y-1.5">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setLanguageMenuOpen((o) => !o)}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-[11px] font-medium text-slate-200 transition hover:bg-white/10 hover:text-white"
+                  aria-label={t('header.language')}
+                >
+                  <span className="flex items-center gap-2">
+                    <Globe className="h-3.5 w-3.5 text-[#2DD4BF]" />
+                    <span>{langOption.nativeLabel}</span>
+                  </span>
+                  <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-400">
+                    {langOption.shortLabel}
+                    <ChevronDown className="h-3 w-3" />
+                  </span>
+                </button>
+
+                {languageMenuOpen && (
+                  <div className="absolute bottom-full start-0 z-50 mb-1.5 w-full rounded-xl border border-white/15 bg-[#0F2540] p-1.5 shadow-xl dark:bg-[#0D1526]">
+                    {LANGUAGE_OPTIONS.map((item) => {
+                      const active = item.code === language;
+                      return (
+                        <button
+                          key={item.code}
+                          type="button"
+                          onClick={() => {
+                            setLanguage(item.code);
+                            setLanguageMenuOpen(false);
+                          }}
+                          className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                            active
+                              ? 'bg-[#0D9488] font-semibold text-white'
+                              : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                          }`}
+                        >
+                          <span>
+                            {item.nativeLabel}{' '}
+                            <span className={active ? 'text-teal-100' : 'text-slate-400'}>
+                              ({item.shortLabel})
+                            </span>
+                          </span>
+                          {active && <Check className="h-3 w-3" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-[11px] font-medium text-slate-200 transition hover:bg-white/10 hover:text-white"
+                aria-label={isDark ? t('header.themeLight') : t('header.themeDark')}
+              >
+                <span className="flex items-center gap-2">
+                  {isDark ? (
+                    <Sun className="h-3.5 w-3.5 text-amber-300" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5 text-[#2DD4BF]" />
+                  )}
+                  <span>{isDark ? t('sidebar.lightMode') : t('sidebar.darkMode')}</span>
+                </span>
+                <span
+                  className={`flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${
+                    isDark ? 'justify-end bg-[#0D9488]' : 'justify-start bg-white/20'
+                  }`}
+                >
+                  <span className="h-3 w-3 rounded-full bg-white shadow-xs" />
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setLanguageMenuOpen((o) => !o)}
+                  title={`${t('header.language')}: ${langOption.label}`}
+                  aria-label={t('header.language')}
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-[#2DD4BF] transition hover:bg-white/10"
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                </button>
+                {languageMenuOpen && (
+                  <div className="absolute bottom-0 start-full z-50 ms-2 w-40 rounded-xl border border-white/15 bg-[#0F2540] p-1.5 shadow-xl dark:bg-[#0D1526]">
+                    {LANGUAGE_OPTIONS.map((item) => {
+                      const active = item.code === language;
+                      return (
+                        <button
+                          key={item.code}
+                          type="button"
+                          onClick={() => {
+                            setLanguage(item.code);
+                            setLanguageMenuOpen(false);
+                          }}
+                          className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                            active
+                              ? 'bg-[#0D9488] font-semibold text-white'
+                              : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                          }`}
+                        >
+                          <span>{item.nativeLabel}</span>
+                          <span className={active ? 'text-teal-100' : 'text-slate-400'}>
+                            {item.shortLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={isDark ? t('header.themeLight') : t('header.themeDark')}
+                aria-label={isDark ? t('header.themeLight') : t('header.themeDark')}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-slate-200 transition hover:bg-white/10"
+              >
+                {isDark ? (
+                  <Sun className="h-3.5 w-3.5 text-amber-300" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5 text-[#2DD4BF]" />
+                )}
+              </button>
+            </div>
+          )}
+
           {!isCollapsed ? (
             <Link
               to={canViewSubscription ? '/subscription' : dashboardRoute}
               onClick={() => setMobileOpen(false)}
-              className="mb-2.5 block rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2.5 text-[11px] transition hover:border-[#2DD4BF]/40 hover:bg-white/[0.08]"
+              className="block rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-[11px] transition hover:border-[#2DD4BF]/40 hover:bg-white/[0.08]"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 font-semibold text-slate-100">
@@ -320,7 +472,7 @@ export function AppShell() {
               <div className="mt-1 truncate text-[10px] text-slate-400">{organizationSubtitle}</div>
             </Link>
           ) : (
-            <div title={`${plan.name} Plan`} className="mb-2.5 flex justify-center">
+            <div title={`${plan.name} Plan`} className="flex justify-center py-0.5">
               <span
                 className={`h-2 w-2 rounded-full ${
                   workspaceOnline ? 'bg-emerald-400' : 'bg-[#2DD4BF]'
@@ -476,92 +628,7 @@ export function AppShell() {
               </nav>
             </div>
 
-            <div className="flex items-center gap-2">
-              {isAdmin && (
-                <Link
-                  to="/users?register=1"
-                  onClick={closeAllMenus}
-                  className="hidden items-center gap-1.5 rounded-lg bg-[#0D9488] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0F766E] sm:inline-flex"
-                  title="Register Project Manager, Supervisor, Employee, or Client"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  <span>{t('header.registerUser')}</span>
-                </Link>
-              )}
-
-              {canViewSubscription && (
-                <Link
-                  to="/subscription"
-                  onClick={closeAllMenus}
-                  className="hidden items-center gap-1.5 rounded-lg border border-[#0D9488]/30 bg-[#F0FDFA] px-2.5 py-1.5 text-xs font-semibold text-[#0F766E] transition hover:bg-[#CCFBF1]/60 dark:border-[#0D9488]/40 dark:bg-[#0D9488]/15 dark:text-teal-300 dark:hover:bg-[#0D9488]/25 md:inline-flex"
-                  title={t('header.manageSubscription')}
-                >
-                  <CreditCard className="h-3.5 w-3.5" />
-                  <span>{plan.badgeLabel}</span>
-                </Link>
-              )}
-
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !languageMenuOpen;
-                    closeAllMenus();
-                    setLanguageMenuOpen(next);
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-2 text-xs font-semibold text-[#475569] transition hover:border-[#CBD5E1] hover:bg-[#F6F8FB] hover:text-[#0F2540] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-                  aria-label={t('header.language')}
-                  title={t('header.language')}
-                >
-                  <Globe className="h-3.5 w-3.5 text-[#0D9488]" />
-                  <span className="hidden sm:inline">{langOption.shortLabel}</span>
-                </button>
-
-                {languageMenuOpen && (
-                  <div className="absolute end-0 z-40 mt-2 w-44 rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-[0_12px_32px_-8px_rgba(15,37,64,0.18)] dark:border-slate-700 dark:bg-[#111A2E]">
-                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                      {t('header.language')}
-                    </div>
-                    {LANGUAGE_OPTIONS.map((item) => {
-                      const active = item.code === language;
-                      return (
-                        <button
-                          key={item.code}
-                          type="button"
-                          onClick={() => {
-                            setLanguage(item.code);
-                            setLanguageMenuOpen(false);
-                          }}
-                          className={`mt-0.5 flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                            active
-                              ? 'bg-[#F0FDFA] font-semibold text-[#0F766E] dark:bg-[#0D9488]/20 dark:text-teal-300'
-                              : 'text-[#0F172A] hover:bg-[#F6F8FB] dark:text-slate-200 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          <span>
-                            {item.nativeLabel}{' '}
-                            <span className="text-[11px] text-[#64748B] dark:text-slate-400">
-                              ({item.shortLabel})
-                            </span>
-                          </span>
-                          {active && <Check className="h-3.5 w-3.5 text-[#0D9488]" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-[#E2E8F0] bg-white p-2 text-[#475569] transition hover:border-[#CBD5E1] hover:bg-[#F6F8FB] hover:text-[#0F2540] dark:border-slate-700 dark:bg-slate-900 dark:text-amber-300 dark:hover:bg-slate-800"
-                aria-label={isDark ? t('header.themeLight') : t('header.themeDark')}
-                title={isDark ? t('header.themeLight') : t('header.themeDark')}
-              >
-                {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              </button>
-
+            <div className="flex items-center gap-2.5">
               <div className="relative">
                 <button
                   type="button"
