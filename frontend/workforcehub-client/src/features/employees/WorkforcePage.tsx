@@ -303,113 +303,349 @@ export function WorkforcePage() {
             message={parseApiError(hierarchyQuery.error).detail}
             onRetry={() => void hierarchyQuery.refetch()}
           />
-        ) : !hierarchy || hierarchy.departments.length === 0 ? (
+        ) : !hierarchy || (hierarchy.admins.length === 0 && hierarchy.departments.length === 0) ? (
           <EmptyState
             title="No department hierarchy yet"
             description="Create departments in Settings, add Project Managers and Supervisors here, and organize crews in Teams to see department-wise counts under each supervisor."
           />
-        ) : (
-          <div className="space-y-5">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Card className="p-4">
-                <div className="text-xs text-[#64748B]">Total Active Employees</div>
-                <div className="mt-1 tabular-nums text-2xl font-bold text-[#172B4D]">
-                  {hierarchy.totalActiveEmployees}
-                </div>
-              </Card>
-              <Card className="p-4">
-                <div className="text-xs text-[#64748B]">Project Managers</div>
-                <div className="mt-1 tabular-nums text-2xl font-bold text-[#142D4E]">
-                  {hierarchy.totalProjectManagers}
-                </div>
-              </Card>
-              <Card className="p-4">
-                <div className="text-xs text-[#64748B]">Supervisors / Team Leads</div>
-                <div className="mt-1 tabular-nums text-2xl font-bold text-[#0D9488]">
-                  {hierarchy.totalSupervisors}
-                </div>
-              </Card>
-              <Card className="p-4">
-                <div className="text-xs text-[#64748B]">Active Departments</div>
-                <div className="mt-1 tabular-nums text-2xl font-bold text-[#172B4D]">
-                  {hierarchy.departments.length}
-                </div>
-              </Card>
-            </div>
+        ) : (() => {
+          const allDeptEmployees = hierarchy.departments.flatMap((d) =>
+            d.employees.map((e) => ({ ...e, departmentName: d.departmentName })),
+          );
+          const allSupervisors = hierarchy.departments.flatMap((d) =>
+            d.supervisors.map((s) => ({ ...s, departmentName: d.departmentName })),
+          );
+          const projectManagers = allDeptEmployees.filter(
+            (e) =>
+              e.userRole === 'ProjectManager' ||
+              (!e.userRole && e.designation.toLowerCase().includes('project manager')),
+          );
+          const pmIds = new Set(projectManagers.map((pm) => pm.id));
+          const unassignedSupervisors = allSupervisors.filter(
+            (s) => !pmIds.has(s.employeeId) && (!s.reportingManagerEmployeeId || !pmIds.has(s.reportingManagerEmployeeId)),
+          );
 
-            {hierarchy.departments.map((dept) => (
-              <Card key={dept.departmentId ?? 'unassigned'} className="p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="navy">{dept.departmentCode}</Badge>
-                      <h2 className="text-base font-semibold text-[#172B4D]">
-                        {dept.departmentName}
-                      </h2>
-                    </div>
-                    <p className="mt-1 text-xs text-[#64748B]">
-                      {dept.projectManagerCount} project manager(s) · {dept.supervisorCount}{' '}
-                      supervisor(s) / lead(s) · {dept.teamCount} team(s)
-                    </p>
+          return (
+            <div className="space-y-5">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Card className="p-4">
+                  <div className="text-xs text-[#64748B]">Total Active Employees</div>
+                  <div className="mt-1 tabular-nums text-2xl font-bold text-[#172B4D]">
+                    {hierarchy.totalActiveEmployees}
                   </div>
-                  <Badge variant="teal">{dept.totalEmployees} employee(s)</Badge>
+                </Card>
+                <Card className="p-4">
+                  <div className="text-xs text-[#64748B]">Project Managers</div>
+                  <div className="mt-1 tabular-nums text-2xl font-bold text-[#142D4E]">
+                    {hierarchy.totalProjectManagers}
+                  </div>
+                </Card>
+                <Card className="p-4">
+                  <div className="text-xs text-[#64748B]">Supervisors / Team Leads</div>
+                  <div className="mt-1 tabular-nums text-2xl font-bold text-[#0D9488]">
+                    {hierarchy.totalSupervisors}
+                  </div>
+                </Card>
+                <Card className="p-4">
+                  <div className="text-xs text-[#64748B]">Active Departments</div>
+                  <div className="mt-1 tabular-nums text-2xl font-bold text-[#172B4D]">
+                    {hierarchy.departments.length}
+                  </div>
+                </Card>
+              </div>
+
+              <Card className="p-5">
+                <div className="border-b border-[#E2E8F0] pb-3">
+                  <h2 className="text-base font-semibold text-[#172B4D]">
+                    Reporting Hierarchy Tree
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#64748B]">
+                    Company Admin → Project Manager → Supervisor / Team Lead → Employees
+                  </p>
                 </div>
 
-                {dept.supervisors.length === 0 ? (
-                  <p className="mt-3 text-xs text-[#64748B]">
-                    No supervisors or team leads assigned in this department yet.
-                  </p>
-                ) : (
-                  <div className="mt-4 grid gap-3 md:grid-cols-2">
-                    {dept.supervisors.map((sup) => (
-                      <div
-                        key={sup.employeeId}
-                        className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-sm font-semibold text-[#172B4D]">
-                              {sup.fullName}{' '}
-                              <span className="tabular-nums text-xs font-normal text-[#0D9488]">
-                                ({sup.employeeCode})
-                              </span>
-                            </div>
-                            <div className="text-xs text-[#64748B]">
-                              {sup.designation}
-                              {sup.reportingManagerName
-                                ? ` · Reports to: ${sup.reportingManagerName}`
-                                : ''}
-                            </div>
-                          </div>
-                          <Badge variant="teal">
-                            {sup.totalEmployeesUnderSupervisor} under supervisor
-                          </Badge>
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-[#64748B]">
-                          <span>Direct reports: {sup.directReportsCount}</span>
-                          <span>·</span>
-                          <span>Active team members: {sup.teamMembersCount}</span>
-                        </div>
-                        {sup.teamsLed.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {sup.teamsLed.map((team) => (
+                <div className="mt-4 space-y-4">
+                  <div className="rounded-lg border border-[#142D4E]/20 bg-[#142D4E]/5 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <Badge variant="navy">Level 1 · Company Admin</Badge>
+                        <div className="mt-1.5 flex flex-wrap gap-2">
+                          {hierarchy.admins.length === 0 ? (
+                            <span className="text-xs text-[#64748B]">No admin account found</span>
+                          ) : (
+                            hierarchy.admins.map((admin) => (
                               <span
-                                key={team.teamId}
-                                className="rounded border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px] text-[#172B4D]"
+                                key={admin.userId}
+                                className="rounded-md border border-[#142D4E]/20 bg-white px-2.5 py-1 text-xs font-semibold text-[#172B4D]"
                               >
-                                {team.teamName} ({team.activeMemberCount})
+                                {admin.fullName}{' '}
+                                <span className="font-normal text-[#64748B]">({admin.email})</span>
                               </span>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                      <Badge variant="neutral">
+                        {projectManagers.length} Project Manager(s)
+                      </Badge>
+                    </div>
+
+                    <div className="mt-4 space-y-3 border-l-2 border-[#142D4E]/25 pl-4 sm:pl-6">
+                      {projectManagers.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-[#E2E8F0] bg-white p-3.5 text-xs text-[#64748B]">
+                          No Project Manager added to the employee directory yet. Click{' '}
+                          <span className="font-semibold text-[#172B4D]">Add Employee</span> to add
+                          a Project Manager under Admin.
+                        </div>
+                      ) : (
+                        projectManagers.map((pm) => {
+                          const pmSupervisors = allSupervisors.filter(
+                            (s) => s.reportingManagerEmployeeId === pm.id && s.employeeId !== pm.id,
+                          );
+                          const pmDirectStaff = allDeptEmployees.filter(
+                            (e) =>
+                              e.managerEmployeeId === pm.id &&
+                              !pmSupervisors.some((s) => s.employeeId === e.id),
+                          );
+                          const totalUnderPm =
+                            pmSupervisors.length +
+                            pmSupervisors.reduce((acc, s) => acc + s.totalEmployeesUnderSupervisor, 0) +
+                            pmDirectStaff.length;
+
+                          return (
+                            <div
+                              key={pm.id}
+                              className="rounded-lg border border-[#E2E8F0] bg-white p-4"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Badge variant="info">Level 2 · Project Manager</Badge>
+                                    <span className="text-sm font-semibold text-[#172B4D]">
+                                      {pm.fullName}{' '}
+                                      <span className="tabular-nums text-xs font-normal text-[#0D9488]">
+                                        ({pm.employeeCode})
+                                      </span>
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-xs text-[#64748B]">
+                                    {pm.designation} · {pm.departmentName}
+                                  </p>
+                                </div>
+                                <Badge variant="teal">
+                                  {pmSupervisors.length} supervisor(s) · {totalUnderPm} under PM
+                                </Badge>
+                              </div>
+
+                              <div className="mt-3 space-y-2.5 border-l-2 border-[#0D9488]/30 pl-4">
+                                {pmSupervisors.length === 0 && pmDirectStaff.length === 0 ? (
+                                  <p className="text-xs text-[#64748B]">
+                                    No supervisors or staff assigned under {pm.fullName} yet.
+                                  </p>
+                                ) : (
+                                  <>
+                                    {pmSupervisors.map((sup) => (
+                                      <div
+                                        key={sup.employeeId}
+                                        className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-3"
+                                      >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <Badge variant="teal">Level 3 · Supervisor</Badge>
+                                              <span className="text-xs font-semibold text-[#172B4D]">
+                                                {sup.fullName} ({sup.employeeCode})
+                                              </span>
+                                            </div>
+                                            <p className="mt-0.5 text-[11px] text-[#64748B]">
+                                              {sup.designation} · {sup.departmentName}
+                                            </p>
+                                          </div>
+                                          <Badge variant="navy">
+                                            {sup.totalEmployeesUnderSupervisor} employee(s) under
+                                          </Badge>
+                                        </div>
+
+                                        {sup.teamsLed.length > 0 && (
+                                          <div className="mt-2 flex flex-wrap gap-1.5">
+                                            {sup.teamsLed.map((team) => (
+                                              <span
+                                                key={team.teamId}
+                                                className="rounded border border-[#0D9488]/30 bg-white px-2 py-0.5 text-[11px] font-medium text-[#0F766E]"
+                                              >
+                                                Team: {team.teamName} ({team.activeMemberCount})
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+
+                                        <div className="mt-2 border-l-2 border-slate-200 pl-3">
+                                          {sup.employeesUnderSupervisor.length === 0 ? (
+                                            <p className="text-[11px] text-[#64748B]">
+                                              No employees assigned under this supervisor yet.
+                                            </p>
+                                          ) : (
+                                            <div className="flex flex-wrap gap-1.5">
+                                              {sup.employeesUnderSupervisor.map((emp) => (
+                                                <span
+                                                  key={emp.id}
+                                                  className="rounded border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px] text-[#172B4D]"
+                                                >
+                                                  {emp.fullName} ({emp.employeeCode}) ·{' '}
+                                                  <span className="text-[#64748B]">
+                                                    {emp.designation}
+                                                  </span>
+                                                </span>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    ))}
+
+                                    {pmDirectStaff.length > 0 && (
+                                      <div className="rounded-md border border-[#E2E8F0] bg-white p-3">
+                                        <div className="text-[11px] font-semibold text-[#64748B]">
+                                          Direct Employees under {pm.fullName} ({pmDirectStaff.length})
+                                        </div>
+                                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                          {pmDirectStaff.map((emp) => (
+                                            <span
+                                              key={emp.id}
+                                              className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[11px] text-[#172B4D]"
+                                            >
+                                              {emp.fullName} ({emp.employeeCode})
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+
+                      {unassignedSupervisors.length > 0 && (
+                        <div className="rounded-lg border border-dashed border-[#E2E8F0] bg-white p-4">
+                          <div className="text-xs font-semibold text-[#172B4D]">
+                            Supervisors Not Yet Linked to a Project Manager ({unassignedSupervisors.length})
+                          </div>
+                          <div className="mt-2.5 grid gap-2.5 md:grid-cols-2">
+                            {unassignedSupervisors.map((sup) => (
+                              <div
+                                key={sup.employeeId}
+                                className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-3"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-[#172B4D]">
+                                    {sup.fullName} ({sup.employeeCode})
+                                  </span>
+                                  <Badge variant="teal">
+                                    {sup.totalEmployeesUnderSupervisor} under supervisor
+                                  </Badge>
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-[#64748B]">
+                                  {sup.designation} · {sup.departmentName}
+                                </div>
+                                {sup.employeesUnderSupervisor.length > 0 && (
+                                  <div className="mt-2 flex flex-wrap gap-1">
+                                    {sup.employeesUnderSupervisor.map((emp) => (
+                                      <span
+                                        key={emp.id}
+                                        className="rounded border border-[#E2E8F0] bg-white px-1.5 py-0.5 text-[10px] text-[#172B4D]"
+                                      >
+                                        {emp.fullName}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             ))}
                           </div>
-                        )}
-                      </div>
-                    ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
+                </div>
               </Card>
-            ))}
-          </div>
-        )
+
+              {hierarchy.departments.map((dept) => (
+                <Card key={dept.departmentId ?? 'unassigned'} className="p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="navy">{dept.departmentCode}</Badge>
+                        <h2 className="text-base font-semibold text-[#172B4D]">
+                          {dept.departmentName}
+                        </h2>
+                      </div>
+                      <p className="mt-1 text-xs text-[#64748B]">
+                        {dept.projectManagerCount} project manager(s) · {dept.supervisorCount}{' '}
+                        supervisor(s) / lead(s) · {dept.teamCount} team(s)
+                      </p>
+                    </div>
+                    <Badge variant="teal">{dept.totalEmployees} employee(s)</Badge>
+                  </div>
+
+                  {dept.supervisors.length === 0 ? (
+                    <p className="mt-3 text-xs text-[#64748B]">
+                      No supervisors or team leads assigned in this department yet.
+                    </p>
+                  ) : (
+                    <div className="mt-4 grid gap-3 md:grid-cols-2">
+                      {dept.supervisors.map((sup) => (
+                        <div
+                          key={sup.employeeId}
+                          className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-sm font-semibold text-[#172B4D]">
+                                {sup.fullName}{' '}
+                                <span className="tabular-nums text-xs font-normal text-[#0D9488]">
+                                  ({sup.employeeCode})
+                                </span>
+                              </div>
+                              <div className="text-xs text-[#64748B]">
+                                {sup.designation}
+                                {sup.reportingManagerName
+                                  ? ` · Reports to: ${sup.reportingManagerName}`
+                                  : ''}
+                              </div>
+                            </div>
+                            <Badge variant="teal">
+                              {sup.totalEmployeesUnderSupervisor} under supervisor
+                            </Badge>
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-[#64748B]">
+                            <span>Direct reports: {sup.directReportsCount}</span>
+                            <span>·</span>
+                            <span>Active team members: {sup.teamMembersCount}</span>
+                          </div>
+                          {sup.teamsLed.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {sup.teamsLed.map((team) => (
+                                <span
+                                  key={team.teamId}
+                                  className="rounded border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px] text-[#172B4D]"
+                                >
+                                  {team.teamName} ({team.activeMemberCount})
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              ))}
+            </div>
+          );
+        })()
       ) : (
         <>
           <Card className="p-4">

@@ -179,6 +179,14 @@ public sealed class EmployeeService(
                    (role is null && emp.Designation.Contains("supervisor", StringComparison.OrdinalIgnoreCase));
         }
 
+        var admins = await (from ur in dbContext.UserRoles.AsNoTracking()
+                            join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                            join u in dbContext.Users.AsNoTracking() on ur.UserId equals u.Id
+                            where r.Name == AppRoles.CompanyAdmin && u.IsActive
+                            orderby u.FullName
+                            select new AdminNodeDto(u.Id, u.FullName, u.Email ?? string.Empty))
+            .ToListAsync(cancellationToken);
+
         DepartmentHierarchyDto BuildDepartmentDto(Guid? deptId, string code, string name, IReadOnlyList<Employee> deptEmployees)
         {
             var deptTeams = teams.Where(t => t.DepartmentId == deptId).ToArray();
@@ -193,7 +201,8 @@ public sealed class EmployeeService(
                         .Where(mid => mid != sup.Id)
                         .Distinct()
                         .ToArray();
-                    var totalUnique = directIds.Union(teamMemberIds).Count();
+                    var underIds = directIds.Union(teamMemberIds).ToArray();
+                    var totalUnique = underIds.Length;
                     var managerName = sup.ManagerEmployeeId.HasValue && employeeById.TryGetValue(sup.ManagerEmployeeId.Value, out var mgr)
                         ? mgr.FullName
                         : null;
@@ -203,6 +212,28 @@ public sealed class EmployeeService(
                             t.Id,
                             t.Name,
                             activeMembersByTeam.TryGetValue(t.Id, out var mids) ? mids.Length : 0))
+                        .ToArray();
+
+                    var underBriefs = underIds
+                        .Where(employeeById.ContainsKey)
+                        .Select(uid =>
+                        {
+                            var emp = employeeById[uid];
+                            var empMgrName = emp.ManagerEmployeeId.HasValue && employeeById.TryGetValue(emp.ManagerEmployeeId.Value, out var em)
+                                ? em.FullName
+                                : null;
+                            return new EmployeeBriefDto(
+                                emp.Id,
+                                emp.EmployeeCode,
+                                emp.FullName,
+                                emp.Designation,
+                                ResolveRole(emp),
+                                emp.ManagerEmployeeId,
+                                empMgrName,
+                                emp.Availability,
+                                activeTeamCountByEmployee.TryGetValue(emp.Id, out var c) ? c : 0);
+                        })
+                        .OrderBy(e => e.FullName)
                         .ToArray();
 
                     return new SupervisorSummaryDto(
@@ -216,7 +247,8 @@ public sealed class EmployeeService(
                         directIds.Length,
                         teamMemberIds.Length,
                         totalUnique,
-                        teamSummaries);
+                        teamSummaries,
+                        underBriefs);
                 })
                 .OrderByDescending(s => s.TotalEmployeesUnderSupervisor)
                 .ThenBy(s => s.FullName)
@@ -272,6 +304,7 @@ public sealed class EmployeeService(
         }
 
         return new OrganizationHierarchyDto(
+            admins,
             employees.Count,
             employees.Count(IsProjectManager),
             employees.Count(e => string.Equals(ResolveRole(e), AppRoles.Supervisor, StringComparison.Ordinal) || teamsByLead.ContainsKey(e.Id)),

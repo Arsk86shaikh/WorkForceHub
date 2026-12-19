@@ -87,6 +87,12 @@ export interface TeamMemberAssignmentResult {
   workloadWarning: string | null;
 }
 
+export interface AdminNode {
+  userId: string;
+  fullName: string;
+  email: string;
+}
+
 export interface SupervisorTeamSummary {
   teamId: string;
   teamName: string;
@@ -105,6 +111,7 @@ export interface SupervisorSummary {
   teamMembersCount: number;
   totalEmployeesUnderSupervisor: number;
   teamsLed: SupervisorTeamSummary[];
+  employeesUnderSupervisor: EmployeeBrief[];
 }
 
 export interface EmployeeBrief {
@@ -132,6 +139,7 @@ export interface DepartmentHierarchy {
 }
 
 export interface OrganizationHierarchy {
+  admins: AdminNode[];
   totalActiveEmployees: number;
   totalProjectManagers: number;
   totalSupervisors: number;
