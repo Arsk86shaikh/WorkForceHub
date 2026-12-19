@@ -11,7 +11,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  ShieldCheck,
   UserCheck,
   UserX,
   Users,
@@ -27,7 +26,6 @@ import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../../compo
 import type { AvailabilityStatus, Employee, EmploymentStatus } from '../../types/workforce';
 import { parseApiError, type ParsedApiError } from '../../utils/errorParser';
 import { authApi } from '../auth/authApi';
-import { UserDirectoryPage } from '../auth/UserDirectoryPage';
 import { useAuth } from '../auth/useAuth';
 import { workforceApi } from './workforceApi';
 
@@ -62,7 +60,7 @@ export function WorkforcePage() {
   const canManageEmployees = isAdmin || isProjectManager;
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<'directory' | 'hierarchy' | 'accounts'>('directory');
+  const [tab, setTab] = useState<'directory' | 'hierarchy'>('directory');
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
@@ -259,10 +257,10 @@ export function WorkforcePage() {
     <div className="space-y-6">
       <PageHeader
         title="Workforce"
-        description="Search site personnel, departments, skills, reporting hierarchy (Admin → Project Manager → Supervisor → Employees), and user accounts."
+        description="Search site personnel, departments, skills, and reporting hierarchy (Admin → Project Manager → Supervisor → Employees)."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {canManageEmployees && tab !== 'accounts' && (
+            {canManageEmployees && (
               <>
                 <Button
                   variant="secondary"
@@ -306,29 +304,13 @@ export function WorkforcePage() {
                 <GitBranch className="h-3.5 w-3.5" />
                 Org Hierarchy
               </button>
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setTab('accounts')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    tab === 'accounts'
-                      ? 'bg-[#0D9488] text-white'
-                      : 'text-[#64748B] hover:text-[#172B4D]'
-                  }`}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  User Accounts
-                </button>
-              )}
             </div>
           </div>
         }
       />
 
       {syncMessage && <SuccessBanner message={syncMessage} />}
-      {tab === 'accounts' && isAdmin ? (
-        <UserDirectoryPage />
-      ) : tab === 'hierarchy' ? (
+      {tab === 'hierarchy' ? (
         hierarchyQuery.isLoading ? (
           <LoadingState message="Loading department and supervisor hierarchy..." />
         ) : hierarchyQuery.isError ? (

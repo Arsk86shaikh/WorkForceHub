@@ -2,7 +2,6 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { AttendancePage } from './features/attendance/AttendancePage';
 import { AuthPage } from './features/auth/AuthPage';
-import { SecuritySettingsPage } from './features/auth/SecuritySettingsPage';
 import { UserDirectoryPage } from './features/auth/UserDirectoryPage';
 import { useAuth } from './features/auth/useAuth';
 import { OverviewPage } from './features/dashboard/OverviewPage';
@@ -86,7 +85,7 @@ export function App() {
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/security" element={<SecuritySettingsPage />} />
+          <Route path="/security" element={<Navigate to="/settings" replace />} />
 
           <Route
             element={

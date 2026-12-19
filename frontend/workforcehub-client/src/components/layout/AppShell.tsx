@@ -7,7 +7,6 @@ import {
   CalendarCheck2,
   CalendarOff,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   CreditCard,
@@ -178,8 +177,6 @@ export function AppShell() {
 
   const primaryRole = (user?.roles[0] ?? 'Worker') as AppRole;
   const roleMeta = ROLE_META[primaryRole] ?? ROLE_META.Worker;
-  const isAdmin = primaryRole === 'CompanyAdmin';
-  const canViewSubscription = primaryRole === 'CompanyAdmin' || primaryRole === 'ProjectManager';
   const isClientRole = primaryRole === 'Client';
   const workspaceOnline = health?.database === 'connected';
   const dashboardRoute = getDashboardRouteForRole(primaryRole);
@@ -293,28 +290,6 @@ export function AppShell() {
         </div>
 
         <div className="space-y-2 border-t border-white/10 p-3">
-          {isAdmin &&
-            (!isCollapsed ? (
-              <Link
-                to="/users?register=1"
-                onClick={() => setMobileOpen(false)}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9488] px-3 py-2 text-xs font-semibold text-white shadow-[0_2px_8px_rgba(13,148,136,0.3)] transition hover:bg-[#0F766E]"
-                title="Register Project Manager, Supervisor, Employee, or Client"
-              >
-                <UserPlus className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{t('sidebar.registerStaff')}</span>
-              </Link>
-            ) : (
-              <Link
-                to="/users?register=1"
-                onClick={() => setMobileOpen(false)}
-                title={t('sidebar.registerStaff')}
-                className="flex w-full items-center justify-center rounded-lg bg-[#0D9488] p-2 text-white shadow-xs transition hover:bg-[#0F766E]"
-              >
-                <UserPlus className="h-4 w-4" />
-              </Link>
-            ))}
-
           {!isCollapsed ? (
             <div className="space-y-1.5">
               <div className="relative">
@@ -446,33 +421,23 @@ export function AppShell() {
           )}
 
           {!isCollapsed ? (
-            <Link
-              to={canViewSubscription ? '/subscription' : dashboardRoute}
-              onClick={() => setMobileOpen(false)}
-              className="block rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-[11px] transition hover:border-[#2DD4BF]/40 hover:bg-white/[0.08]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 font-semibold text-slate-100">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[#2DD4BF]" />
-                  {plan.name} Plan
-                </span>
+            <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px]">
+              <span className="truncate text-slate-300">{organizationSubtitle}</span>
+              <span
+                className={`inline-flex shrink-0 items-center gap-1.5 font-semibold ${
+                  workspaceOnline ? 'text-emerald-300' : 'text-[#5EEAD4]'
+                }`}
+              >
                 <span
-                  className={`inline-flex items-center gap-1.5 font-semibold ${
-                    workspaceOnline ? 'text-emerald-300' : 'text-[#5EEAD4]'
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    workspaceOnline ? 'bg-emerald-400' : 'bg-[#2DD4BF]'
                   }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      workspaceOnline ? 'bg-emerald-400' : 'bg-[#2DD4BF]'
-                    }`}
-                  />
-                  {workspaceOnline ? t('header.workspaceOnline') : t('header.workspaceActive')}
-                </span>
-              </div>
-              <div className="mt-1 truncate text-[10px] text-slate-400">{organizationSubtitle}</div>
-            </Link>
+                />
+                {workspaceOnline ? t('header.workspaceOnline') : t('header.workspaceActive')}
+              </span>
+            </div>
           ) : (
-            <div title={`${plan.name} Plan`} className="flex justify-center py-0.5">
+            <div title={organizationSubtitle} className="flex justify-center py-0.5">
               <span
                 className={`h-2 w-2 rounded-full ${
                   workspaceOnline ? 'bg-emerald-400' : 'bg-[#2DD4BF]'
@@ -586,21 +551,11 @@ export function AppShell() {
                       </div>
                       <Check className="h-3.5 w-3.5 shrink-0 text-[#0D9488]" />
                     </div>
-                    {canViewSubscription && (
-                      <Link
-                        to="/subscription"
-                        onClick={() => setWorkspaceMenuOpen(false)}
-                        className="mt-1.5 flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0F2540] hover:bg-[#F6F8FB] dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        <span>{t('header.manageSubscription')}</span>
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </Link>
-                    )}
                     {!isClientRole && (
                       <Link
                         to="/settings"
                         onClick={() => setWorkspaceMenuOpen(false)}
-                        className="mt-0.5 flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA] dark:hover:bg-[#0D9488]/15"
+                        className="mt-1.5 flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA] dark:hover:bg-[#0D9488]/15"
                       >
                         <span>Organization &amp; Security Settings</span>
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -736,32 +691,10 @@ export function AppShell() {
                         </span>
                       </div>
 
-                      {isAdmin && (
-                        <Link
-                          to="/users?register=1"
-                          onClick={() => setProfileMenuOpen(false)}
-                          className="mt-1 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA] dark:hover:bg-[#0D9488]/15"
-                        >
-                          <UserPlus className="h-3.5 w-3.5" />
-                          Register Users (PM / Sup / Staff)
-                        </Link>
-                      )}
-
-                      {canViewSubscription && (
-                        <Link
-                          to="/subscription"
-                          onClick={() => setProfileMenuOpen(false)}
-                          className="mt-0.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#0F172A] hover:bg-[#F6F8FB] dark:text-slate-200 dark:hover:bg-slate-800"
-                        >
-                          <CreditCard className="h-3.5 w-3.5 text-[#64748B]" />
-                          {t('header.manageSubscription')}
-                        </Link>
-                      )}
-
                       <Link
                         to="/settings"
                         onClick={() => setProfileMenuOpen(false)}
-                        className="mt-0.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#0F172A] hover:bg-[#F6F8FB] dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="mt-1 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#0F172A] hover:bg-[#F6F8FB] dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         <Settings className="h-3.5 w-3.5 text-[#64748B]" />
                         {t('header.settingsSecurity')}
