@@ -18,6 +18,9 @@ public sealed class TeamsController(ITeamService teamService) : ApiControllerBas
     private const string TeamWriteRoles =
         $"{AppRoles.CompanyAdmin},{AppRoles.ProjectManager}";
 
+    private const string TeamMemberWriteRoles =
+        $"{AppRoles.CompanyAdmin},{AppRoles.ProjectManager},{AppRoles.Supervisor}";
+
     [HttpGet]
     [Authorize(Roles = TeamReadRoles)]
     [ProducesResponseType<IReadOnlyList<TeamDto>>(StatusCodes.Status200OK)]
@@ -67,9 +70,10 @@ public sealed class TeamsController(ITeamService teamService) : ApiControllerBas
     }
 
     [HttpPost("{id:guid}/members")]
-    [Authorize(Roles = TeamWriteRoles)]
+    [Authorize(Roles = TeamMemberWriteRoles)]
     [ProducesResponseType<TeamMemberAssignmentResultDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TeamMemberAssignmentResultDto>> AddMember(
@@ -77,14 +81,21 @@ public sealed class TeamsController(ITeamService teamService) : ApiControllerBas
         [FromBody] AddTeamMemberRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await teamService.AddMemberAsync(id, request, cancellationToken);
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await teamService.AddMemberAsync(id, request, userId.Value, GetCurrentUserRoles(), cancellationToken);
         return ToActionResult(result, StatusCodes.Status201Created);
     }
 
     [HttpPatch("{id:guid}/members/{memberId:guid}/end")]
-    [Authorize(Roles = TeamWriteRoles)]
+    [Authorize(Roles = TeamMemberWriteRoles)]
     [ProducesResponseType<TeamMemberDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TeamMemberDto>> EndMember(
         Guid id,
@@ -92,7 +103,13 @@ public sealed class TeamsController(ITeamService teamService) : ApiControllerBas
         [FromBody] EndTeamMemberRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await teamService.EndMemberAsync(id, memberId, request, cancellationToken);
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await teamService.EndMemberAsync(id, memberId, request, userId.Value, GetCurrentUserRoles(), cancellationToken);
         return ToActionResult(result);
     }
 }

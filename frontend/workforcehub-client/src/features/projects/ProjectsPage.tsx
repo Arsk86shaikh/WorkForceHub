@@ -132,6 +132,7 @@ export function ProjectsPage() {
   const [linkError, setLinkError] = useState<ParsedApiError | null>(null);
 
   const [memberEmployeeId, setMemberEmployeeId] = useState('');
+  const [memberDepartmentFilter, setMemberDepartmentFilter] = useState('');
   const [memberRole, setMemberRole] = useState<ProjectMemberRole>('Member');
   const [detailError, setDetailError] = useState<ParsedApiError | null>(null);
   const [milestoneFormError, setMilestoneFormError] = useState<ParsedApiError | null>(null);
@@ -165,8 +166,14 @@ export function ProjectsPage() {
   const employeesQuery = useQuery({
     queryKey: ['employees', 'project-options'],
     queryFn: () =>
-      workforceApi.listEmployees({ page: 1, pageSize: 50, employmentStatus: 'Active' }),
+      workforceApi.listEmployees({ page: 1, pageSize: 100, employmentStatus: 'Active' }),
     enabled: canManageProjects && (projectDrawerOpen || Boolean(selectedProjectId)),
+  });
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', 'active'],
+    queryFn: () => workforceApi.listDepartments(false),
+    enabled: canManageProjects && Boolean(selectedProjectId),
   });
 
   const clientRoleUsersQuery = useQuery({
@@ -464,6 +471,10 @@ export function ProjectsPage() {
   const detail = projectDetailQuery.data;
   const clients = clientsQuery.data ?? [];
   const activeEmployees = employeesQuery.data?.items ?? [];
+  const departments = departmentsQuery.data ?? [];
+  const filteredMemberEmployees = memberDepartmentFilter
+    ? activeEmployees.filter((e) => e.departmentId === memberDepartmentFilter)
+    : activeEmployees;
   const clientUsers = (clientRoleUsersQuery.data?.items ?? []).filter((u) =>
     u.roles.includes('Client'),
   );
@@ -1092,46 +1103,77 @@ export function ProjectsPage() {
                 )}
 
                 {canManageProjects && (
-                  <div className="flex flex-wrap gap-2">
-                    <select
-                      value={memberEmployeeId}
-                      onChange={(e) => setMemberEmployeeId(e.target.value)}
-                      className="min-w-[180px] flex-1 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#172B4D] outline-none focus:border-[#0D9488]"
-                    >
-                      <option value="">Select employee...</option>
-                      {activeEmployees.map((emp) => (
-                        <option key={emp.id} value={emp.id}>
-                          {emp.fullName} ({emp.employeeCode})
+                  <div className="space-y-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                      Add Employee by Department
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        value={memberDepartmentFilter}
+                        onChange={(e) => {
+                          setMemberDepartmentFilter(e.target.value);
+                          setMemberEmployeeId('');
+                        }}
+                        aria-label="Filter employees by department"
+                        className="min-w-[160px] rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#172B4D] outline-none focus:border-[#0D9488]"
+                      >
+                        <option value="">All Departments ({activeEmployees.length})</option>
+                        {departments.map((d) => {
+                          const count = activeEmployees.filter(
+                            (emp) => emp.departmentId === d.id,
+                          ).length;
+                          return (
+                            <option key={d.id} value={d.id}>
+                              {d.name} ({count})
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <select
+                        value={memberEmployeeId}
+                        onChange={(e) => setMemberEmployeeId(e.target.value)}
+                        className="min-w-[200px] flex-1 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#172B4D] outline-none focus:border-[#0D9488]"
+                      >
+                        <option value="">
+                          {filteredMemberEmployees.length === 0
+                            ? 'No active employees in department'
+                            : 'Select employee...'}
                         </option>
-                      ))}
-                    </select>
-                    <select
-                      value={memberRole}
-                      onChange={(e) => setMemberRole(e.target.value as ProjectMemberRole)}
-                      className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#172B4D] outline-none focus:border-[#0D9488]"
-                    >
-                      <option value="Manager">Manager</option>
-                      <option value="Lead">Lead</option>
-                      <option value="Engineer">Engineer</option>
-                      <option value="Supervisor">Supervisor</option>
-                      <option value="Member">Member</option>
-                      <option value="Observer">Observer</option>
-                    </select>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={!memberEmployeeId || addMemberMutation.isPending}
-                      onClick={() =>
-                        addMemberMutation.mutate({
-                          projectId: detail.summary.id,
-                          employeeId: memberEmployeeId,
-                          role: memberRole,
-                        })
-                      }
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      Add
-                    </Button>
+                        {filteredMemberEmployees.map((emp) => (
+                          <option key={emp.id} value={emp.id}>
+                            {emp.fullName} ({emp.employeeCode}) — {emp.designation}
+                            {emp.managerName ? ` · Under: ${emp.managerName}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={memberRole}
+                        onChange={(e) => setMemberRole(e.target.value as ProjectMemberRole)}
+                        className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#172B4D] outline-none focus:border-[#0D9488]"
+                      >
+                        <option value="Manager">Manager</option>
+                        <option value="Lead">Lead</option>
+                        <option value="Engineer">Engineer</option>
+                        <option value="Supervisor">Supervisor</option>
+                        <option value="Member">Member</option>
+                        <option value="Observer">Observer</option>
+                      </select>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={!memberEmployeeId || addMemberMutation.isPending}
+                        onClick={() =>
+                          addMemberMutation.mutate({
+                            projectId: detail.summary.id,
+                            employeeId: memberEmployeeId,
+                            role: memberRole,
+                          })
+                        }
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        Add
+                      </Button>
+                    </div>
                   </div>
                 )}
               </div>

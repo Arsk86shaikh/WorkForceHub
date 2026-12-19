@@ -49,6 +49,8 @@ export function TeamsPage() {
   const { user } = useAuth();
   const canManageTeams =
     user?.roles.some((r) => r === 'CompanyAdmin' || r === 'ProjectManager') ?? false;
+  const isSupervisor = user?.roles.includes('Supervisor') ?? false;
+  const canAssignMembers = canManageTeams || isSupervisor;
   const queryClient = useQueryClient();
 
   const [teamDrawerOpen, setTeamDrawerOpen] = useState(false);
@@ -56,6 +58,7 @@ export function TeamsPage() {
   const [teamFormError, setTeamFormError] = useState<ParsedApiError | null>(null);
 
   const [memberDrawerTeam, setMemberDrawerTeam] = useState<Team | null>(null);
+  const [memberDepartmentFilter, setMemberDepartmentFilter] = useState('');
   const [memberFormError, setMemberFormError] = useState<ParsedApiError | null>(null);
   const [workloadWarning, setWorkloadWarning] = useState<string | null>(null);
 
@@ -64,17 +67,22 @@ export function TeamsPage() {
     queryFn: () => workforceApi.listTeams(true),
   });
 
+  const hierarchyQuery = useQuery({
+    queryKey: ['employees', 'hierarchy'],
+    queryFn: workforceApi.getHierarchy,
+  });
+
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'active'],
     queryFn: () => workforceApi.listDepartments(false),
-    enabled: canManageTeams && teamDrawerOpen,
+    enabled: canAssignMembers,
   });
 
   const employeesQuery = useQuery({
     queryKey: ['employees', 'active-team-options'],
     queryFn: () =>
-      workforceApi.listEmployees({ page: 1, pageSize: 50, employmentStatus: 'Active' }),
-    enabled: canManageTeams && (teamDrawerOpen || Boolean(memberDrawerTeam)),
+      workforceApi.listEmployees({ page: 1, pageSize: 100, employmentStatus: 'Active' }),
+    enabled: canAssignMembers,
   });
 
   const teamForm = useForm<TeamFormValues>({
@@ -113,6 +121,7 @@ export function TeamsPage() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['teams'] });
+      await queryClient.invalidateQueries({ queryKey: ['employees'] });
       setTeamFormError(null);
       setTeamDrawerOpen(false);
       setEditingTeam(null);
@@ -179,6 +188,7 @@ export function TeamsPage() {
 
   function openAssignMember(team: Team) {
     setMemberDrawerTeam(team);
+    setMemberDepartmentFilter(team.departmentId ?? '');
     setMemberFormError(null);
     memberForm.reset({
       employeeId: '',
@@ -191,6 +201,16 @@ export function TeamsPage() {
   const teams = teamsQuery.data ?? [];
   const departments = departmentsQuery.data ?? [];
   const activeEmployees = employeesQuery.data?.items ?? [];
+  const currentEmployee = activeEmployees.find((e) => e.userId === user?.id) ?? null;
+  const hierarchyDepartments = hierarchyQuery.data?.departments ?? [];
+  const filteredDrawerEmployees = memberDepartmentFilter
+    ? activeEmployees.filter((e) => e.departmentId === memberDepartmentFilter)
+    : activeEmployees;
+
+  function canEditTeamMembers(team: Team): boolean {
+    if (canManageTeams) return true;
+    return isSupervisor && Boolean(currentEmployee && team.teamLeadEmployeeId === currentEmployee.id);
+  }
 
   return (
     <div className="space-y-6">
@@ -221,6 +241,37 @@ export function TeamsPage() {
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {hierarchyDepartments.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {hierarchyDepartments.map((dept) => (
+            <Card key={dept.departmentId ?? 'unassigned'} className="p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge variant="navy">{dept.departmentCode}</Badge>
+                  <span className="text-xs font-semibold text-[#172B4D]">{dept.departmentName}</span>
+                </div>
+                <Badge variant="teal">{dept.totalEmployees} staff</Badge>
+              </div>
+              <div className="mt-2 text-[11px] text-[#64748B]">
+                {dept.supervisorCount} supervisor(s) · {dept.teamCount} team(s)
+                {dept.supervisors.length > 0 && (
+                  <div className="mt-1.5 space-y-1">
+                    {dept.supervisors.slice(0, 2).map((sup) => (
+                      <div key={sup.employeeId} className="flex justify-between text-[#172B4D]">
+                        <span className="truncate">{sup.fullName}</span>
+                        <span className="tabular-nums text-[#0D9488]">
+                          {sup.totalEmployeesUnderSupervisor} under lead
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </Card>
+          ))}
         </div>
       )}
 
@@ -310,7 +361,7 @@ export function TeamsPage() {
                             <Badge variant={member.isActive ? 'success' : 'neutral'}>
                               {member.isActive ? 'Active' : 'Ended'}
                             </Badge>
-                            {canManageTeams && member.isActive && (
+                            {canEditTeamMembers(team) && member.isActive && (
                               <Button
                                 variant="secondary"
                                 size="sm"
@@ -334,13 +385,15 @@ export function TeamsPage() {
                 </div>
               </div>
 
-              {canManageTeams && (
+              {(canManageTeams || canEditTeamMembers(team)) && (
                 <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-[#E2E8F0] pt-3">
-                  <Button variant="secondary" size="sm" onClick={() => openEditTeam(team)}>
-                    <Pencil className="h-3 w-3" />
-                    Edit Team
-                  </Button>
-                  {team.isActive && (
+                  {canManageTeams && (
+                    <Button variant="secondary" size="sm" onClick={() => openEditTeam(team)}>
+                      <Pencil className="h-3 w-3" />
+                      Edit Team
+                    </Button>
+                  )}
+                  {team.isActive && canEditTeamMembers(team) && (
                     <Button variant="primary" size="sm" onClick={() => openAssignMember(team)}>
                       <UserPlus className="h-3 w-3" />
                       Assign Member
@@ -484,15 +537,46 @@ export function TeamsPage() {
           )}
 
           <div>
+            <label className="block text-xs font-semibold text-[#172B4D]">
+              Filter by Department
+            </label>
+            <select
+              value={memberDepartmentFilter}
+              onChange={(e) => {
+                setMemberDepartmentFilter(e.target.value);
+                memberForm.setValue('employeeId', '');
+              }}
+              className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488] focus:bg-white"
+            >
+              <option value="">All Departments ({activeEmployees.length})</option>
+              {departments.map((d) => {
+                const deptCount = activeEmployees.filter((emp) => emp.departmentId === d.id).length;
+                return (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({deptCount})
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <div>
             <label className="block text-xs font-semibold text-[#172B4D]">Employee</label>
             <select
               {...memberForm.register('employeeId')}
               className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
             >
-              <option value="">Select active employee...</option>
-              {activeEmployees.map((emp) => (
+              <option value="">
+                {filteredDrawerEmployees.length === 0
+                  ? 'No active employees in selected department'
+                  : 'Select active employee...'}
+              </option>
+              {filteredDrawerEmployees.map((emp) => (
                 <option key={emp.id} value={emp.id}>
-                  {emp.fullName} ({emp.employeeCode}) — {emp.activeTeamCount} active team(s)
+                  {emp.fullName} ({emp.employeeCode}) — {emp.designation}
+                  {emp.departmentName ? ` · ${emp.departmentName}` : ''}
+                  {emp.managerName ? ` · Under: ${emp.managerName}` : ''} · {emp.activeTeamCount}{' '}
+                  team(s)
                 </option>
               ))}
             </select>

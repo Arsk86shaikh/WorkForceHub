@@ -11,10 +11,14 @@ public interface ITeamService
     Task<Result<TeamMemberAssignmentResultDto>> AddMemberAsync(
         Guid teamId,
         AddTeamMemberRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
         CancellationToken cancellationToken);
     Task<Result<TeamMemberDto>> EndMemberAsync(
         Guid teamId,
         Guid memberId,
         EndTeamMemberRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
         CancellationToken cancellationToken);
 }

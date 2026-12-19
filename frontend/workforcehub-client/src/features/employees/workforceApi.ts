@@ -6,6 +6,7 @@ import type {
   Department,
   Employee,
   EmploymentStatus,
+  OrganizationHierarchy,
   Team,
   TeamMember,
   TeamMemberAssignmentResult,
@@ -103,6 +104,11 @@ export const workforceApi = {
 
   async listEmployees(params: EmployeeQuery = {}): Promise<PagedResult<Employee>> {
     const { data } = await apiClient.get<PagedResult<Employee>>('/v1/employees', { params });
+    return data;
+  },
+
+  async getHierarchy(): Promise<OrganizationHierarchy> {
+    const { data } = await apiClient.get<OrganizationHierarchy>('/v1/employees/hierarchy');
     return data;
   },
 

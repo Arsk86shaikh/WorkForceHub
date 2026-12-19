@@ -58,19 +58,106 @@ public sealed class WorkforceEndpointsTests
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/teams")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/v1/departments", new CreateDepartmentRequest { Code = "EL", Name = "Electrical" })).StatusCode);
 
-        // ProjectManager can read employees and manage teams, but cannot create employees or departments
+        // ProjectManager can read employees, create non-admin employees (e.g. Supervisor), and manage teams, but cannot create departments
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", managerSession.AccessToken);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/employees")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/v1/departments", new CreateDepartmentRequest { Code = "EL", Name = "Electrical" })).StatusCode);
+
+        // PM cannot link a CompanyAdmin account as an employee
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/v1/employees", new CreateEmployeeRequest
         {
-            EmployeeCode = "EMP-PM",
-            FullName = "Blocked",
-            Email = "blocked@wfh.test",
-            Designation = "Tech"
+            EmployeeCode = "EMP-ADM-BLK",
+            FullName = "Blocked Admin Link",
+            Email = "blocked-adm@wfh.test",
+            UserId = adminSession.User.Id,
+            Designation = "Admin"
         })).StatusCode);
 
         var pmTeamCreate = await client.PostAsJsonAsync("/api/v1/teams", new CreateTeamRequest { Name = "PM Field Crew" });
         Assert.Equal(HttpStatusCode.Created, pmTeamCreate.StatusCode);
+
+        // Full hierarchy flow: Admin adds dept + PM -> PM adds Supervisor + Worker + Team -> Supervisor adds member to own team -> hierarchy rollup matches
+        var supervisorSession = await RegisterAsync(client, "Supervisor Lead", "sup@wfh.test", AppRoles.Supervisor);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminSession.AccessToken);
+        var deptResp = await client.PostAsJsonAsync("/api/v1/departments", new CreateDepartmentRequest { Code = "CIV", Name = "Civil" });
+        Assert.Equal(HttpStatusCode.Created, deptResp.StatusCode);
+        var dept = await deptResp.Content.ReadFromJsonAsync<DepartmentDto>(JsonOptions);
+
+        var pmEmpResp = await client.PostAsJsonAsync("/api/v1/employees", new CreateEmployeeRequest
+        {
+            EmployeeCode = "EMP-PM1",
+            FullName = "PM User",
+            Email = "pm@wfh.test",
+            DepartmentId = dept!.Id,
+            UserId = managerSession.User.Id,
+            Designation = "Project Manager"
+        });
+        Assert.Equal(HttpStatusCode.Created, pmEmpResp.StatusCode);
+        var pmEmp = await pmEmpResp.Content.ReadFromJsonAsync<EmployeeDto>(JsonOptions);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", managerSession.AccessToken);
+        var supEmpResp = await client.PostAsJsonAsync("/api/v1/employees", new CreateEmployeeRequest
+        {
+            EmployeeCode = "EMP-SUP1",
+            FullName = "Supervisor Lead",
+            Email = "sup@wfh.test",
+            DepartmentId = dept.Id,
+            UserId = supervisorSession.User.Id,
+            Designation = "Site Supervisor"
+        });
+        Assert.Equal(HttpStatusCode.Created, supEmpResp.StatusCode);
+        var supEmp = await supEmpResp.Content.ReadFromJsonAsync<EmployeeDto>(JsonOptions);
+        Assert.Equal(pmEmp!.Id, supEmp!.ManagerEmployeeId); // Auto-linked under PM
+
+        var workerEmpResp = await client.PostAsJsonAsync("/api/v1/employees", new CreateEmployeeRequest
+        {
+            EmployeeCode = "EMP-W1",
+            FullName = "Worker User",
+            Email = "worker@wfh.test",
+            DepartmentId = dept.Id,
+            ManagerEmployeeId = supEmp.Id,
+            UserId = workerSession.User.Id,
+            Designation = "Mason"
+        });
+        Assert.Equal(HttpStatusCode.Created, workerEmpResp.StatusCode);
+        var workerEmp = await workerEmpResp.Content.ReadFromJsonAsync<EmployeeDto>(JsonOptions);
+
+        var supTeamResp = await client.PostAsJsonAsync("/api/v1/teams", new CreateTeamRequest
+        {
+            Name = "Civil Crew A",
+            DepartmentId = dept.Id,
+            TeamLeadEmployeeId = supEmp.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, supTeamResp.StatusCode);
+        var supTeam = await supTeamResp.Content.ReadFromJsonAsync<TeamDto>(JsonOptions);
+
+        // Supervisor can add Worker to their own team, blocked on unrelated PM Field Crew team
+        var otherTeam = await pmTeamCreate.Content.ReadFromJsonAsync<TeamDto>(JsonOptions);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", supervisorSession.AccessToken);
+        var supAddOwnResp = await client.PostAsJsonAsync($"/api/v1/teams/{supTeam!.Id}/members", new AddTeamMemberRequest
+        {
+            EmployeeId = workerEmp!.Id,
+            RoleInTeam = "Mason",
+            StartDate = DateOnly.FromDateTime(DateTime.UtcNow)
+        });
+        Assert.Equal(HttpStatusCode.Created, supAddOwnResp.StatusCode);
+
+        var supAddOtherResp = await client.PostAsJsonAsync($"/api/v1/teams/{otherTeam!.Id}/members", new AddTeamMemberRequest
+        {
+            EmployeeId = workerEmp.Id,
+            RoleInTeam = "Mason",
+            StartDate = DateOnly.FromDateTime(DateTime.UtcNow)
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, supAddOtherResp.StatusCode);
+
+        var hierarchy = await client.GetFromJsonAsync<OrganizationHierarchyDto>("/api/v1/employees/hierarchy", JsonOptions);
+        Assert.NotNull(hierarchy);
+        Assert.Equal(3, hierarchy.TotalActiveEmployees);
+        var civDept = Assert.Single(hierarchy.Departments, d => d.DepartmentId == dept.Id);
+        Assert.Equal(3, civDept.TotalEmployees);
+        var supSummary = Assert.Single(civDept.Supervisors, s => s.EmployeeId == supEmp.Id);
+        Assert.Equal(1, supSummary.TotalEmployeesUnderSupervisor);
+        Assert.Equal("PM User", supSummary.ReportingManagerName);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminSession.AccessToken);
         var companyGet = await client.GetAsync("/api/v1/company");

@@ -16,6 +16,9 @@ public sealed class EmployeesController(IEmployeeService employeeService) : ApiC
     private const string DirectoryReadRoles =
         $"{AppRoles.CompanyAdmin},{AppRoles.ProjectManager},{AppRoles.Supervisor}";
 
+    private const string EmployeeWriteRoles =
+        $"{AppRoles.CompanyAdmin},{AppRoles.ProjectManager}";
+
     [HttpGet]
     [Authorize(Roles = DirectoryReadRoles)]
     [ProducesResponseType<PagedResult<EmployeeDto>>(StatusCodes.Status200OK)]
@@ -43,6 +46,14 @@ public sealed class EmployeesController(IEmployeeService employeeService) : ApiC
         return Ok(await employeeService.ListAsync(query, cancellationToken));
     }
 
+    [HttpGet("hierarchy")]
+    [Authorize(Roles = DirectoryReadRoles)]
+    [ProducesResponseType<OrganizationHierarchyDto>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<OrganizationHierarchyDto>> GetHierarchy(CancellationToken cancellationToken = default)
+    {
+        return Ok(await employeeService.GetHierarchyAsync(cancellationToken));
+    }
+
     [HttpGet("{id:guid}")]
     [Authorize(Roles = DirectoryReadRoles)]
     [ProducesResponseType<EmployeeDto>(StatusCodes.Status200OK)]
@@ -54,22 +65,30 @@ public sealed class EmployeesController(IEmployeeService employeeService) : ApiC
     }
 
     [HttpPost]
-    [Authorize(Roles = AppRoles.CompanyAdmin)]
+    [Authorize(Roles = EmployeeWriteRoles)]
     [ProducesResponseType<EmployeeDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<EmployeeDto>> Create(
         [FromBody] CreateEmployeeRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await employeeService.CreateAsync(request, cancellationToken);
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await employeeService.CreateAsync(request, userId.Value, GetCurrentUserRoles(), cancellationToken);
         return ToActionResult(result, StatusCodes.Status201Created);
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = AppRoles.CompanyAdmin)]
+    [Authorize(Roles = EmployeeWriteRoles)]
     [ProducesResponseType<EmployeeDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<EmployeeDto>> Update(
@@ -77,7 +96,13 @@ public sealed class EmployeesController(IEmployeeService employeeService) : ApiC
         [FromBody] UpdateEmployeeRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await employeeService.UpdateAsync(id, request, cancellationToken);
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await employeeService.UpdateAsync(id, request, userId.Value, GetCurrentUserRoles(), cancellationToken);
         return ToActionResult(result);
     }
 

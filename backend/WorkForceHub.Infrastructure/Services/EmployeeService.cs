@@ -83,6 +83,202 @@ public sealed class EmployeeService(
         return new PagedResult<EmployeeDto>(items, safePage, safeSize, totalCount);
     }
 
+    public async Task<OrganizationHierarchyDto> GetHierarchyAsync(CancellationToken cancellationToken)
+    {
+        var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        var departments = await dbContext.Departments
+            .AsNoTracking()
+            .Where(d => d.CompanyId == company.Id && d.IsActive)
+            .OrderBy(d => d.Name)
+            .ToListAsync(cancellationToken);
+
+        var employees = await dbContext.Employees
+            .AsNoTracking()
+            .Where(e => e.CompanyId == company.Id && e.EmploymentStatus != EmploymentStatus.Inactive)
+            .OrderBy(e => e.FullName)
+            .ToListAsync(cancellationToken);
+
+        var teams = await dbContext.Teams
+            .AsNoTracking()
+            .Where(t => t.CompanyId == company.Id && t.IsActive)
+            .OrderBy(t => t.Name)
+            .ToListAsync(cancellationToken);
+
+        var teamIds = teams.Select(t => t.Id).ToArray();
+        var activeMembers = teamIds.Length == 0
+            ? []
+            : await dbContext.TeamMembers
+                .AsNoTracking()
+                .Where(tm => teamIds.Contains(tm.TeamId) && (tm.EndDate == null || tm.EndDate >= today))
+                .ToListAsync(cancellationToken);
+
+        var linkedUserIds = employees
+            .Where(e => e.UserId.HasValue)
+            .Select(e => e.UserId!.Value)
+            .Distinct()
+            .ToArray();
+
+        var rolesByUserId = linkedUserIds.Length == 0
+            ? []
+            : (await (from ur in dbContext.UserRoles.AsNoTracking()
+                      join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                      where linkedUserIds.Contains(ur.UserId)
+                      select new { ur.UserId, r.Name })
+                .ToListAsync(cancellationToken))
+                .GroupBy(x => x.UserId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)));
+
+        var employeeById = employees.ToDictionary(e => e.Id);
+        var activeEmployeeIds = employees.Select(e => e.Id).ToHashSet();
+
+        var activeTeamCountByEmployee = activeMembers
+            .GroupBy(tm => tm.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.Select(tm => tm.TeamId).Distinct().Count());
+
+        var activeMembersByTeam = activeMembers
+            .Where(tm => activeEmployeeIds.Contains(tm.EmployeeId))
+            .GroupBy(tm => tm.TeamId)
+            .ToDictionary(g => g.Key, g => g.Select(tm => tm.EmployeeId).Distinct().ToArray());
+
+        var directReportsByManager = employees
+            .Where(e => e.ManagerEmployeeId.HasValue && activeEmployeeIds.Contains(e.ManagerEmployeeId.Value))
+            .GroupBy(e => e.ManagerEmployeeId!.Value)
+            .ToDictionary(g => g.Key, g => g.Select(e => e.Id).ToArray());
+
+        var teamsByLead = teams
+            .Where(t => t.TeamLeadEmployeeId.HasValue)
+            .GroupBy(t => t.TeamLeadEmployeeId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToArray());
+
+        string? ResolveRole(Employee emp) =>
+            emp.UserId.HasValue && rolesByUserId.TryGetValue(emp.UserId.Value, out var role)
+                ? role
+                : null;
+
+        bool IsProjectManager(Employee emp)
+        {
+            var role = ResolveRole(emp);
+            return string.Equals(role, AppRoles.ProjectManager, StringComparison.Ordinal) ||
+                   (role is null && emp.Designation.Contains("project manager", StringComparison.OrdinalIgnoreCase));
+        }
+
+        bool IsSupervisorCandidate(Employee emp)
+        {
+            var role = ResolveRole(emp);
+            if (string.Equals(role, AppRoles.Supervisor, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return teamsByLead.ContainsKey(emp.Id) ||
+                   directReportsByManager.ContainsKey(emp.Id) ||
+                   (role is null && emp.Designation.Contains("supervisor", StringComparison.OrdinalIgnoreCase));
+        }
+
+        DepartmentHierarchyDto BuildDepartmentDto(Guid? deptId, string code, string name, IReadOnlyList<Employee> deptEmployees)
+        {
+            var deptTeams = teams.Where(t => t.DepartmentId == deptId).ToArray();
+            var supervisors = deptEmployees
+                .Where(IsSupervisorCandidate)
+                .Select(sup =>
+                {
+                    var directIds = directReportsByManager.TryGetValue(sup.Id, out var dr) ? dr : [];
+                    var ledTeams = teamsByLead.TryGetValue(sup.Id, out var lt) ? lt : [];
+                    var teamMemberIds = ledTeams
+                        .SelectMany(t => activeMembersByTeam.TryGetValue(t.Id, out var mids) ? mids : [])
+                        .Where(mid => mid != sup.Id)
+                        .Distinct()
+                        .ToArray();
+                    var totalUnique = directIds.Union(teamMemberIds).Count();
+                    var managerName = sup.ManagerEmployeeId.HasValue && employeeById.TryGetValue(sup.ManagerEmployeeId.Value, out var mgr)
+                        ? mgr.FullName
+                        : null;
+
+                    var teamSummaries = ledTeams
+                        .Select(t => new SupervisorTeamSummaryDto(
+                            t.Id,
+                            t.Name,
+                            activeMembersByTeam.TryGetValue(t.Id, out var mids) ? mids.Length : 0))
+                        .ToArray();
+
+                    return new SupervisorSummaryDto(
+                        sup.Id,
+                        sup.EmployeeCode,
+                        sup.FullName,
+                        sup.Designation,
+                        ResolveRole(sup),
+                        sup.ManagerEmployeeId,
+                        managerName,
+                        directIds.Length,
+                        teamMemberIds.Length,
+                        totalUnique,
+                        teamSummaries);
+                })
+                .OrderByDescending(s => s.TotalEmployeesUnderSupervisor)
+                .ThenBy(s => s.FullName)
+                .ToArray();
+
+            var briefs = deptEmployees
+                .Select(emp =>
+                {
+                    var managerName = emp.ManagerEmployeeId.HasValue && employeeById.TryGetValue(emp.ManagerEmployeeId.Value, out var mgr)
+                        ? mgr.FullName
+                        : null;
+
+                    return new EmployeeBriefDto(
+                        emp.Id,
+                        emp.EmployeeCode,
+                        emp.FullName,
+                        emp.Designation,
+                        ResolveRole(emp),
+                        emp.ManagerEmployeeId,
+                        managerName,
+                        emp.Availability,
+                        activeTeamCountByEmployee.TryGetValue(emp.Id, out var cnt) ? cnt : 0);
+                })
+                .ToArray();
+
+            var pmCount = deptEmployees.Count(IsProjectManager);
+            var supCount = deptEmployees.Count(e => string.Equals(ResolveRole(e), AppRoles.Supervisor, StringComparison.Ordinal) || teamsByLead.ContainsKey(e.Id));
+
+            return new DepartmentHierarchyDto(
+                deptId,
+                code,
+                name,
+                deptEmployees.Count,
+                pmCount,
+                supCount,
+                deptTeams.Length,
+                supervisors,
+                briefs);
+        }
+
+        var departmentDtos = departments
+            .Select(d =>
+            {
+                var deptEmps = employees.Where(e => e.DepartmentId == d.Id).ToArray();
+                return BuildDepartmentDto(d.Id, d.Code, d.Name, deptEmps);
+            })
+            .ToList();
+
+        var unassignedEmps = employees.Where(e => !e.DepartmentId.HasValue).ToArray();
+        if (unassignedEmps.Length > 0)
+        {
+            departmentDtos.Add(BuildDepartmentDto(null, "UNASSIGNED", "Unassigned Department", unassignedEmps));
+        }
+
+        return new OrganizationHierarchyDto(
+            employees.Count,
+            employees.Count(IsProjectManager),
+            employees.Count(e => string.Equals(ResolveRole(e), AppRoles.Supervisor, StringComparison.Ordinal) || teamsByLead.ContainsKey(e.Id)),
+            unassignedEmps.Length,
+            departmentDtos);
+    }
+
     public async Task<Result<EmployeeDto>> GetByIdAsync(Guid id, CancellationToken cancellationToken)
     {
         var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
@@ -101,9 +297,35 @@ public sealed class EmployeeService(
 
     public async Task<Result<EmployeeDto>> CreateAsync(
         CreateEmployeeRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
         CancellationToken cancellationToken)
     {
         var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
+        var isAdmin = roles.Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal);
+
+        if (!isAdmin && request.UserId.HasValue)
+        {
+            var targetUser = await userManager.FindByIdAsync(request.UserId.Value.ToString());
+            if (targetUser is not null)
+            {
+                var targetRoles = await userManager.GetRolesAsync(targetUser);
+                if (targetRoles.Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal))
+                {
+                    return Result<EmployeeDto>.Forbidden("Project managers cannot link or manage CompanyAdmin accounts.");
+                }
+            }
+        }
+
+        var effectiveManagerId = request.ManagerEmployeeId;
+        if (!isAdmin && !effectiveManagerId.HasValue)
+        {
+            effectiveManagerId = await dbContext.Employees
+                .AsNoTracking()
+                .Where(e => e.CompanyId == company.Id && e.UserId == currentUserId && e.EmploymentStatus != EmploymentStatus.Inactive)
+                .Select(e => (Guid?)e.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
 
         var validation = await ValidateEmployeeInputsAsync(
             company.Id,
@@ -111,7 +333,7 @@ public sealed class EmployeeService(
             request.EmployeeCode,
             request.Email,
             request.DepartmentId,
-            request.ManagerEmployeeId,
+            effectiveManagerId,
             request.UserId,
             cancellationToken);
 
@@ -130,7 +352,7 @@ public sealed class EmployeeService(
                 request.Email,
                 request.Phone,
                 request.DepartmentId,
-                request.ManagerEmployeeId,
+                effectiveManagerId,
                 request.UserId,
                 request.Designation,
                 request.WorkLocation,
@@ -154,6 +376,8 @@ public sealed class EmployeeService(
     public async Task<Result<EmployeeDto>> UpdateAsync(
         Guid id,
         UpdateEmployeeRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
         CancellationToken cancellationToken)
     {
         var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
@@ -165,13 +389,47 @@ public sealed class EmployeeService(
             return Result<EmployeeDto>.NotFound("Employee not found.");
         }
 
+        var isAdmin = roles.Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal);
+        if (!isAdmin)
+        {
+            if (employee.UserId.HasValue)
+            {
+                var existingUser = await userManager.FindByIdAsync(employee.UserId.Value.ToString());
+                if (existingUser is not null &&
+                    (await userManager.GetRolesAsync(existingUser)).Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal))
+                {
+                    return Result<EmployeeDto>.Forbidden("Project managers cannot modify CompanyAdmin employee records.");
+                }
+            }
+
+            if (request.UserId.HasValue)
+            {
+                var targetUser = await userManager.FindByIdAsync(request.UserId.Value.ToString());
+                if (targetUser is not null &&
+                    (await userManager.GetRolesAsync(targetUser)).Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal))
+                {
+                    return Result<EmployeeDto>.Forbidden("Project managers cannot link CompanyAdmin accounts.");
+                }
+            }
+        }
+
+        var effectiveManagerId = request.ManagerEmployeeId;
+        if (!isAdmin && !effectiveManagerId.HasValue)
+        {
+            effectiveManagerId = employee.ManagerEmployeeId ?? await dbContext.Employees
+                .AsNoTracking()
+                .Where(e => e.CompanyId == company.Id && e.UserId == currentUserId && e.EmploymentStatus != EmploymentStatus.Inactive && e.Id != id)
+                .Select(e => (Guid?)e.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
         var validation = await ValidateEmployeeInputsAsync(
             company.Id,
             employeeId: id,
             request.EmployeeCode,
             request.Email,
             request.DepartmentId,
-            request.ManagerEmployeeId,
+            effectiveManagerId,
             request.UserId,
             cancellationToken);
 
@@ -188,7 +446,7 @@ public sealed class EmployeeService(
                 request.Email,
                 request.Phone,
                 request.DepartmentId,
-                request.ManagerEmployeeId,
+                effectiveManagerId,
                 request.UserId,
                 request.Designation,
                 request.WorkLocation,

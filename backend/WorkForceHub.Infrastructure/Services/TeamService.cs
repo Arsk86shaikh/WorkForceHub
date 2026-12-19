@@ -124,6 +124,8 @@ public sealed class TeamService(
     public async Task<Result<TeamMemberAssignmentResultDto>> AddMemberAsync(
         Guid teamId,
         AddTeamMemberRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
         CancellationToken cancellationToken)
     {
         var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
@@ -135,6 +137,12 @@ public sealed class TeamService(
         if (team is null)
         {
             return Result<TeamMemberAssignmentResultDto>.NotFound("Team not found.");
+        }
+
+        if (!await CanManageTeamMembersAsync(company.Id, team.TeamLeadEmployeeId, currentUserId, roles, cancellationToken))
+        {
+            return Result<TeamMemberAssignmentResultDto>.Forbidden(
+                "Supervisors can only add members to teams where they are the appointed team lead.");
         }
 
         if (!team.IsActive)
@@ -214,17 +222,25 @@ public sealed class TeamService(
         Guid teamId,
         Guid memberId,
         EndTeamMemberRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
         CancellationToken cancellationToken)
     {
         var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
 
-        var teamExists = await dbContext.Teams
+        var team = await dbContext.Teams
             .AsNoTracking()
-            .AnyAsync(t => t.Id == teamId && t.CompanyId == company.Id, cancellationToken);
+            .SingleOrDefaultAsync(t => t.Id == teamId && t.CompanyId == company.Id, cancellationToken);
 
-        if (!teamExists)
+        if (team is null)
         {
             return Result<TeamMemberDto>.NotFound("Team not found.");
+        }
+
+        if (!await CanManageTeamMembersAsync(company.Id, team.TeamLeadEmployeeId, currentUserId, roles, cancellationToken))
+        {
+            return Result<TeamMemberDto>.Forbidden(
+                "Supervisors can only update members on teams where they are the appointed team lead.");
         }
 
         var member = await dbContext.TeamMembers
@@ -252,6 +268,33 @@ public sealed class TeamService(
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         return Result<TeamMemberDto>.Success(ToMemberDto(member, employee, today));
+    }
+
+    private async Task<bool> CanManageTeamMembersAsync(
+        Guid companyId,
+        Guid? teamLeadEmployeeId,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken)
+    {
+        if (roles.Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal) ||
+            roles.Contains(AppRoles.ProjectManager, StringComparer.Ordinal))
+        {
+            return true;
+        }
+
+        if (!roles.Contains(AppRoles.Supervisor, StringComparer.Ordinal) || !teamLeadEmployeeId.HasValue)
+        {
+            return false;
+        }
+
+        var currentEmployeeId = await dbContext.Employees
+            .AsNoTracking()
+            .Where(e => e.CompanyId == companyId && e.UserId == currentUserId && e.EmploymentStatus != EmploymentStatus.Inactive)
+            .Select(e => (Guid?)e.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return currentEmployeeId.HasValue && currentEmployeeId.Value == teamLeadEmployeeId.Value;
     }
 
     private async Task<Result> ValidateTeamAsync(

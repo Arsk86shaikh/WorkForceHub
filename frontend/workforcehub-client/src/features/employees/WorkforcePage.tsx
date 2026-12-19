@@ -3,6 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Briefcase,
+  GitBranch,
   Mail,
   MapPin,
   Pencil,
@@ -56,9 +57,11 @@ type EmployeeFormValues = z.infer<typeof employeeSchema>;
 export function WorkforcePage() {
   const { user } = useAuth();
   const isAdmin = user?.roles.includes('CompanyAdmin') ?? false;
+  const isProjectManager = user?.roles.includes('ProjectManager') ?? false;
+  const canManageEmployees = isAdmin || isProjectManager;
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<'directory' | 'accounts'>('directory');
+  const [tab, setTab] = useState<'directory' | 'hierarchy' | 'accounts'>('directory');
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
@@ -94,14 +97,20 @@ export function WorkforcePage() {
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'active'],
     queryFn: () => workforceApi.listDepartments(false),
-    enabled: tab === 'directory',
+    enabled: tab === 'directory' || tab === 'hierarchy' || drawerOpen,
+  });
+
+  const hierarchyQuery = useQuery({
+    queryKey: ['employees', 'hierarchy'],
+    queryFn: workforceApi.getHierarchy,
+    enabled: tab === 'hierarchy',
   });
 
   const activeManagersQuery = useQuery({
     queryKey: ['employees', 'active-options'],
     queryFn: () =>
       workforceApi.listEmployees({ page: 1, pageSize: 50, employmentStatus: 'Active' }),
-    enabled: isAdmin && drawerOpen,
+    enabled: canManageEmployees && drawerOpen,
   });
 
   const linkableUsersQuery = useQuery({
@@ -224,33 +233,47 @@ export function WorkforcePage() {
     (m) => m.id !== editingEmployee?.id,
   );
 
+  const hierarchy = hierarchyQuery.data;
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Workforce"
-        description="Search site personnel, departments, skills, reporting managers, and user accounts."
+        description="Search site personnel, departments, skills, reporting hierarchy (Admin → Project Manager → Supervisor → Employees), and user accounts."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && tab === 'directory' && (
+            {canManageEmployees && tab === 'directory' && (
               <Button variant="primary" size="sm" onClick={openCreateDrawer}>
                 <Plus className="h-3.5 w-3.5" />
-                Add Employee
+                {isAdmin ? 'Add Employee' : 'Add Supervisor / Employee'}
               </Button>
             )}
-            {isAdmin && (
-              <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-1">
-                <button
-                  type="button"
-                  onClick={() => setTab('directory')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    tab === 'directory'
-                      ? 'bg-[#0D9488] text-white'
-                      : 'text-[#64748B] hover:text-[#172B4D]'
-                  }`}
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  Worker Directory
-                </button>
+            <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setTab('directory')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  tab === 'directory'
+                    ? 'bg-[#0D9488] text-white'
+                    : 'text-[#64748B] hover:text-[#172B4D]'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                Worker Directory
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('hierarchy')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  tab === 'hierarchy'
+                    ? 'bg-[#0D9488] text-white'
+                    : 'text-[#64748B] hover:text-[#172B4D]'
+                }`}
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+                Org Hierarchy
+              </button>
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={() => setTab('accounts')}
@@ -263,14 +286,130 @@ export function WorkforcePage() {
                   <ShieldCheck className="h-3.5 w-3.5" />
                   User Accounts
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         }
       />
 
       {tab === 'accounts' && isAdmin ? (
         <UserDirectoryPage />
+      ) : tab === 'hierarchy' ? (
+        hierarchyQuery.isLoading ? (
+          <LoadingState message="Loading department and supervisor hierarchy..." />
+        ) : hierarchyQuery.isError ? (
+          <ErrorState
+            title="Could not load hierarchy"
+            message={parseApiError(hierarchyQuery.error).detail}
+            onRetry={() => void hierarchyQuery.refetch()}
+          />
+        ) : !hierarchy || hierarchy.departments.length === 0 ? (
+          <EmptyState
+            title="No department hierarchy yet"
+            description="Create departments in Settings, add Project Managers and Supervisors here, and organize crews in Teams to see department-wise counts under each supervisor."
+          />
+        ) : (
+          <div className="space-y-5">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Card className="p-4">
+                <div className="text-xs text-[#64748B]">Total Active Employees</div>
+                <div className="mt-1 tabular-nums text-2xl font-bold text-[#172B4D]">
+                  {hierarchy.totalActiveEmployees}
+                </div>
+              </Card>
+              <Card className="p-4">
+                <div className="text-xs text-[#64748B]">Project Managers</div>
+                <div className="mt-1 tabular-nums text-2xl font-bold text-[#142D4E]">
+                  {hierarchy.totalProjectManagers}
+                </div>
+              </Card>
+              <Card className="p-4">
+                <div className="text-xs text-[#64748B]">Supervisors / Team Leads</div>
+                <div className="mt-1 tabular-nums text-2xl font-bold text-[#0D9488]">
+                  {hierarchy.totalSupervisors}
+                </div>
+              </Card>
+              <Card className="p-4">
+                <div className="text-xs text-[#64748B]">Active Departments</div>
+                <div className="mt-1 tabular-nums text-2xl font-bold text-[#172B4D]">
+                  {hierarchy.departments.length}
+                </div>
+              </Card>
+            </div>
+
+            {hierarchy.departments.map((dept) => (
+              <Card key={dept.departmentId ?? 'unassigned'} className="p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="navy">{dept.departmentCode}</Badge>
+                      <h2 className="text-base font-semibold text-[#172B4D]">
+                        {dept.departmentName}
+                      </h2>
+                    </div>
+                    <p className="mt-1 text-xs text-[#64748B]">
+                      {dept.projectManagerCount} project manager(s) · {dept.supervisorCount}{' '}
+                      supervisor(s) / lead(s) · {dept.teamCount} team(s)
+                    </p>
+                  </div>
+                  <Badge variant="teal">{dept.totalEmployees} employee(s)</Badge>
+                </div>
+
+                {dept.supervisors.length === 0 ? (
+                  <p className="mt-3 text-xs text-[#64748B]">
+                    No supervisors or team leads assigned in this department yet.
+                  </p>
+                ) : (
+                  <div className="mt-4 grid gap-3 md:grid-cols-2">
+                    {dept.supervisors.map((sup) => (
+                      <div
+                        key={sup.employeeId}
+                        className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-sm font-semibold text-[#172B4D]">
+                              {sup.fullName}{' '}
+                              <span className="tabular-nums text-xs font-normal text-[#0D9488]">
+                                ({sup.employeeCode})
+                              </span>
+                            </div>
+                            <div className="text-xs text-[#64748B]">
+                              {sup.designation}
+                              {sup.reportingManagerName
+                                ? ` · Reports to: ${sup.reportingManagerName}`
+                                : ''}
+                            </div>
+                          </div>
+                          <Badge variant="teal">
+                            {sup.totalEmployeesUnderSupervisor} under supervisor
+                          </Badge>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-[#64748B]">
+                          <span>Direct reports: {sup.directReportsCount}</span>
+                          <span>·</span>
+                          <span>Active team members: {sup.teamMembersCount}</span>
+                        </div>
+                        {sup.teamsLed.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {sup.teamsLed.map((team) => (
+                              <span
+                                key={team.teamId}
+                                className="rounded border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px] text-[#172B4D]"
+                              >
+                                {team.teamName} ({team.activeMemberCount})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            ))}
+          </div>
+        )
       ) : (
         <>
           <Card className="p-4">
@@ -466,7 +605,7 @@ export function WorkforcePage() {
                           </div>
                         </div>
 
-                        {isAdmin && (
+                        {canManageEmployees && (
                           <div className="flex items-center justify-end gap-2 pt-1">
                             <Button
                               variant="secondary"
@@ -476,29 +615,31 @@ export function WorkforcePage() {
                               <Pencil className="h-3 w-3" />
                               Edit
                             </Button>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={statusMutation.isPending}
-                              onClick={() =>
-                                statusMutation.mutate({
-                                  id: worker.id,
-                                  isActive: isInactive,
-                                })
-                              }
-                            >
-                              {isInactive ? (
-                                <>
-                                  <UserCheck className="h-3 w-3" />
-                                  Reactivate
-                                </>
-                              ) : (
-                                <>
-                                  <UserX className="h-3 w-3" />
-                                  Deactivate
-                                </>
-                              )}
-                            </Button>
+                            {isAdmin && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={statusMutation.isPending}
+                                onClick={() =>
+                                  statusMutation.mutate({
+                                    id: worker.id,
+                                    isActive: isInactive,
+                                  })
+                                }
+                              >
+                                {isInactive ? (
+                                  <>
+                                    <UserCheck className="h-3 w-3" />
+                                    Reactivate
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserX className="h-3 w-3" />
+                                    Deactivate
+                                  </>
+                                )}
+                              </Button>
+                            )}
                           </div>
                         )}
                       </div>

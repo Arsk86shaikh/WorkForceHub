@@ -86,3 +86,55 @@ export interface TeamMemberAssignmentResult {
   member: TeamMember;
   workloadWarning: string | null;
 }
+
+export interface SupervisorTeamSummary {
+  teamId: string;
+  teamName: string;
+  activeMemberCount: number;
+}
+
+export interface SupervisorSummary {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  designation: string;
+  userRole: string | null;
+  reportingManagerEmployeeId: string | null;
+  reportingManagerName: string | null;
+  directReportsCount: number;
+  teamMembersCount: number;
+  totalEmployeesUnderSupervisor: number;
+  teamsLed: SupervisorTeamSummary[];
+}
+
+export interface EmployeeBrief {
+  id: string;
+  employeeCode: string;
+  fullName: string;
+  designation: string;
+  userRole: string | null;
+  managerEmployeeId: string | null;
+  managerName: string | null;
+  availability: AvailabilityStatus;
+  activeTeamCount: number;
+}
+
+export interface DepartmentHierarchy {
+  departmentId: string | null;
+  departmentCode: string;
+  departmentName: string;
+  totalEmployees: number;
+  projectManagerCount: number;
+  supervisorCount: number;
+  teamCount: number;
+  supervisors: SupervisorSummary[];
+  employees: EmployeeBrief[];
+}
+
+export interface OrganizationHierarchy {
+  totalActiveEmployees: number;
+  totalProjectManagers: number;
+  totalSupervisors: number;
+  unassignedDepartmentEmployees: number;
+  departments: DepartmentHierarchy[];
+}

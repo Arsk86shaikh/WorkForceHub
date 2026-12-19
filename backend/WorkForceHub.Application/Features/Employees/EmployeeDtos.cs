@@ -108,3 +108,50 @@ public sealed record UpdateEmployeeStatusRequest
 
     public AvailabilityStatus Availability { get; init; } = AvailabilityStatus.Available;
 }
+
+public sealed record SupervisorTeamSummaryDto(
+    Guid TeamId,
+    string TeamName,
+    int ActiveMemberCount);
+
+public sealed record SupervisorSummaryDto(
+    Guid EmployeeId,
+    string EmployeeCode,
+    string FullName,
+    string Designation,
+    string? UserRole,
+    Guid? ReportingManagerEmployeeId,
+    string? ReportingManagerName,
+    int DirectReportsCount,
+    int TeamMembersCount,
+    int TotalEmployeesUnderSupervisor,
+    IReadOnlyList<SupervisorTeamSummaryDto> TeamsLed);
+
+public sealed record EmployeeBriefDto(
+    Guid Id,
+    string EmployeeCode,
+    string FullName,
+    string Designation,
+    string? UserRole,
+    Guid? ManagerEmployeeId,
+    string? ManagerName,
+    AvailabilityStatus Availability,
+    int ActiveTeamCount);
+
+public sealed record DepartmentHierarchyDto(
+    Guid? DepartmentId,
+    string DepartmentCode,
+    string DepartmentName,
+    int TotalEmployees,
+    int ProjectManagerCount,
+    int SupervisorCount,
+    int TeamCount,
+    IReadOnlyList<SupervisorSummaryDto> Supervisors,
+    IReadOnlyList<EmployeeBriefDto> Employees);
+
+public sealed record OrganizationHierarchyDto(
+    int TotalActiveEmployees,
+    int TotalProjectManagers,
+    int TotalSupervisors,
+    int UnassignedDepartmentEmployees,
+    IReadOnlyList<DepartmentHierarchyDto> Departments);
