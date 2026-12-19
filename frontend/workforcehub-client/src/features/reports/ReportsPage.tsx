@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useTheme } from '../../app/appPreferences';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -19,7 +20,25 @@ import { projectsApi } from '../projects/projectsApi';
 
 export function ReportsPage() {
   const { user } = useAuth();
+  const { isDark } = useTheme();
   const primaryRole = user?.roles[0] ?? 'Worker';
+  const gridStroke = isDark ? '#24344F' : '#E2E8F0';
+  const tickFill = isDark ? '#A0AEC0' : '#64748B';
+  const secondaryBarFill = isDark ? '#38BDF8' : '#142D4E';
+  const tooltipStyle = isDark
+    ? {
+        backgroundColor: '#0F172A',
+        border: '1px solid #334155',
+        borderRadius: '10px',
+        color: '#F1F5F9',
+        fontSize: '12px',
+      }
+    : {
+        borderRadius: '10px',
+        border: '1px solid #E2E8F0',
+        fontSize: '12px',
+      };
+  const cursorFill = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(226, 232, 240, 0.45)';
   const isClient = primaryRole === 'Client';
   const canReadDirectory =
     primaryRole === 'CompanyAdmin' ||
@@ -95,11 +114,16 @@ export function ReportsPage() {
           <div className="h-64 p-4">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={progressChart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis dataKey="code" tick={{ fontSize: 11, fill: '#64748B' }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
-                <Tooltip />
-                <Bar dataKey="progress" name="Completion %" fill="#0D9488" radius={[4, 4, 0, 0]} />
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                <XAxis dataKey="code" tick={{ fontSize: 11, fill: tickFill }} stroke={gridStroke} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: tickFill }} stroke={gridStroke} />
+                <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                <Bar
+                  dataKey="progress"
+                  name="Completion %"
+                  fill={isDark ? '#2DD4BF' : '#0D9488'}
+                  radius={[4, 4, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -121,14 +145,14 @@ export function ReportsPage() {
               <div className="h-64 p-4">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={teamChart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <Tooltip />
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: tickFill }} stroke={gridStroke} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: tickFill }} stroke={gridStroke} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
                     <Bar
                       dataKey="members"
                       name="Connected Members"
-                      fill="#142D4E"
+                      fill={secondaryBarFill}
                       radius={[4, 4, 0, 0]}
                     />
                   </BarChart>

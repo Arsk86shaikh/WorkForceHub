@@ -22,6 +22,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useTheme } from '../../app/appPreferences';
 import { Badge, type BadgeVariant } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
@@ -48,7 +49,7 @@ const PROJECT_STATUS_BADGE: Record<ProjectStatus, { label: string; variant: Badg
 
 const AVAILABILITY_META: { key: AvailabilityStatus; label: string; barClass: string }[] = [
   { key: 'OnSite', label: 'On Site', barClass: 'bg-[#0D9488]' },
-  { key: 'Assigned', label: 'Assigned', barClass: 'bg-[#142D4E]' },
+  { key: 'Assigned', label: 'Assigned', barClass: 'bg-[#142D4E] dark:bg-sky-400' },
   { key: 'Available', label: 'Available', barClass: 'bg-sky-600' },
   { key: 'OnLeave', label: 'On Leave', barClass: 'bg-amber-500' },
   { key: 'Unavailable', label: 'Unavailable', barClass: 'bg-slate-400' },
@@ -60,6 +61,23 @@ interface OverviewPageProps {
 
 export function OverviewPage({ roleView }: OverviewPageProps) {
   const { user } = useAuth();
+  const { isDark } = useTheme();
+  const gridStroke = isDark ? '#24344F' : '#E2E8F0';
+  const tickFill = isDark ? '#A0AEC0' : '#64748B';
+  const tooltipStyle = isDark
+    ? {
+        backgroundColor: '#0F172A',
+        border: '1px solid #334155',
+        borderRadius: '10px',
+        color: '#F1F5F9',
+        fontSize: '12px',
+      }
+    : {
+        borderRadius: '10px',
+        border: '1px solid #E2E8F0',
+        fontSize: '12px',
+      };
+  const cursorFill = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(226, 232, 240, 0.45)';
   const primaryRole = roleView ?? ((user?.roles[0] ?? 'Worker') as AppRole);
   const roleMeta = ROLE_META[primaryRole] ?? ROLE_META.Worker;
   const isAdmin = primaryRole === 'CompanyAdmin';
@@ -730,15 +748,15 @@ export function OverviewPage({ roleView }: OverviewPageProps) {
               <div className="h-64 p-4">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={teamCapacityChart} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: tickFill }} stroke={gridStroke} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: tickFill }} stroke={gridStroke} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                    <Legend wrapperStyle={{ fontSize: '12px', color: tickFill }} />
                     <Bar
                       dataKey="connectedMembers"
                       name="Connected Members"
-                      fill="#0D9488"
+                      fill={isDark ? '#2DD4BF' : '#0D9488'}
                       radius={[4, 4, 0, 0]}
                     />
                   </BarChart>
@@ -760,15 +778,15 @@ export function OverviewPage({ roleView }: OverviewPageProps) {
               <div className="h-64 p-4">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={projectProgressChart} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="code" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                    <XAxis dataKey="code" tick={{ fontSize: 11, fill: tickFill }} stroke={gridStroke} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: tickFill }} stroke={gridStroke} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                    <Legend wrapperStyle={{ fontSize: '12px', color: tickFill }} />
                     <Bar
                       dataKey="progress"
                       name="Completion %"
-                      fill="#142D4E"
+                      fill={isDark ? '#38BDF8' : '#142D4E'}
                       radius={[4, 4, 0, 0]}
                     />
                   </BarChart>

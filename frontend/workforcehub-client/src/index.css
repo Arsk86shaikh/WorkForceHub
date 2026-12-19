@@ -64,44 +64,173 @@
   }
 }
 
-/* Global dark-mode polish for existing enterprise surfaces across inner modules */
-html.dark .bg-white {
+/* ── Global Dark Mode Surface & Contrast Coverage ─────────────────────────
+   Ensures every inner page, card, table, modal, badge, alert, and form
+   control remains crisply legible when `.dark` is active on <html>.
+   ───────────────────────────────────────────────────────────────────────── */
+
+/* Neutral surfaces */
+html.dark .bg-white,
+html.dark .bg-white\/95 {
   background-color: #111A2E;
 }
 
 html.dark .bg-\[\#F8FAFC\],
-html.dark .bg-\[\#F6F8FB\] {
+html.dark .bg-\[\#F6F8FB\],
+html.dark .bg-slate-50 {
   background-color: #0D1526;
 }
 
+html.dark .bg-\[\#F1F5F9\],
+html.dark .bg-slate-100 {
+  background-color: #18233A;
+}
+
+html.dark .bg-\[\#142D4E\]\/10,
+html.dark .bg-\[\#0F2540\]\/\[0\.06\] {
+  background-color: rgba(56, 189, 248, 0.14);
+}
+
+html.dark .bg-\[\#F0FDFA\],
+html.dark .bg-\[\#0D9488\]\/5,
+html.dark .bg-\[\#0D9488\]\/10 {
+  background-color: rgba(20, 184, 166, 0.14);
+}
+
+/* Semantic tinted surfaces */
+html.dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+html.dark .bg-rose-50 {
+  background-color: rgba(244, 63, 94, 0.14);
+}
+
+html.dark .bg-sky-50 {
+  background-color: rgba(14, 165, 233, 0.14);
+}
+
+html.dark .bg-indigo-50 {
+  background-color: rgba(99, 102, 241, 0.16);
+}
+
+/* Borders & dividers */
 html.dark .border-\[\#E2E8F0\],
 html.dark .border-\[\#E2E8F0\]\/90,
 html.dark .border-\[\#E2E8F0\]\/80,
-html.dark .border-\[\#EEF2F6\] {
-  border-color: #1E293B;
+html.dark .border-\[\#EEF2F6\],
+html.dark .border-slate-200,
+html.dark .border-slate-100 {
+  border-color: #1E2D45;
+}
+
+html.dark .border-\[\#CBD5E1\],
+html.dark .border-slate-300 {
+  border-color: #2B3D5B;
+}
+
+html.dark .border-\[\#142D4E\]\/25,
+html.dark .border-\[\#0F2540\]\/20 {
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+html.dark .border-\[\#0D9488\]\/25,
+html.dark .border-\[\#0D9488\]\/30 {
+  border-color: rgba(45, 212, 191, 0.35);
+}
+
+html.dark .border-emerald-200,
+html.dark .border-emerald-200\/90 {
+  border-color: rgba(52, 211, 153, 0.32);
+}
+
+html.dark .border-amber-200,
+html.dark .border-amber-200\/90 {
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+html.dark .border-rose-200,
+html.dark .border-rose-200\/90 {
+  border-color: rgba(251, 113, 133, 0.32);
+}
+
+html.dark .border-sky-200,
+html.dark .border-sky-200\/90 {
+  border-color: rgba(56, 189, 248, 0.32);
 }
 
 html.dark .divide-\[\#E2E8F0\] > :not(:first-child),
-html.dark .divide-\[\#EEF2F6\] > :not(:first-child) {
-  border-color: #1E293B;
+html.dark .divide-\[\#EEF2F6\] > :not(:first-child),
+html.dark .divide-slate-200 > :not(:first-child) {
+  border-color: #1E2D45;
 }
 
+html.dark .ring-\[\#E2E8F0\] {
+  --tw-ring-color: #1E2D45;
+}
+
+/* Text contrast */
 html.dark .text-\[\#172B4D\],
 html.dark .text-\[\#0F172A\],
-html.dark .text-\[\#0F2540\] {
+html.dark .text-\[\#0F2540\],
+html.dark .text-\[\#142D4E\],
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
   color: #F1F5F9;
 }
 
 html.dark .text-\[\#64748B\],
-html.dark .text-\[\#475569\] {
-  color: #94A3B8;
+html.dark .text-\[\#475569\],
+html.dark .text-slate-600,
+html.dark .text-slate-500 {
+  color: #A0AEC0;
 }
 
+html.dark .text-\[\#0F766E\],
+html.dark .text-teal-700,
+html.dark .text-teal-800 {
+  color: #5EEAD4;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-emerald-800,
+html.dark .text-emerald-900 {
+  color: #6EE7B7;
+}
+
+html.dark .text-amber-700,
+html.dark .text-amber-800,
+html.dark .text-amber-900 {
+  color: #FCD34D;
+}
+
+html.dark .text-rose-600,
+html.dark .text-rose-700,
+html.dark .text-rose-800,
+html.dark .text-rose-900 {
+  color: #FDA4AF;
+}
+
+html.dark .text-sky-700,
+html.dark .text-sky-800 {
+  color: #7DD3FC;
+}
+
+html.dark .text-indigo-700,
+html.dark .text-indigo-800 {
+  color: #A5B4FC;
+}
+
+/* Form controls */
 html.dark input,
 html.dark select,
 html.dark textarea {
   background-color: #0D1526;
-  border-color: #273549;
+  border-color: #2B3D5B;
   color: #F1F5F9;
 }
 
@@ -110,8 +239,31 @@ html.dark textarea::placeholder {
   color: #64748B;
 }
 
+html.dark input:disabled,
+html.dark select:disabled,
+html.dark textarea:disabled {
+  background-color: #141E33;
+  color: #94A3B8;
+}
+
+/* Interactive hovers */
+html.dark .hover\:bg-\[\#F8FAFC\]:hover,
+html.dark .hover\:bg-\[\#F6F8FB\]:hover,
+html.dark .hover\:bg-\[\#F1F5F9\]:hover,
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-slate-100:hover,
 html.dark tbody tr:hover {
-  background-color: rgba(30, 41, 59, 0.55);
+  background-color: rgba(30, 45, 69, 0.65);
+}
+
+html.dark .hover\:bg-rose-100:hover {
+  background-color: rgba(244, 63, 94, 0.24);
+}
+
+html.dark .hover\:text-\[\#172B4D\]:hover,
+html.dark .hover\:text-\[\#0F172A\]:hover,
+html.dark .hover\:text-\[\#0F2540\]:hover {
+  color: #FFFFFF;
 }
 
 .tabular-nums {

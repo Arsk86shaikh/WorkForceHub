@@ -7,13 +7,13 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
     'bg-[#0D9488] text-white hover:bg-[#0F766E] border border-[#0D9488] shadow-[0_1px_2px_rgba(13,148,136,0.25)] hover:shadow-[0_4px_12px_rgba(13,148,136,0.22)]',
   secondary:
-    'bg-white text-[#0F2540] hover:bg-[#F6F8FB] hover:border-[#CBD5E1] border border-[#E2E8F0] shadow-[0_1px_2px_rgba(15,37,64,0.04)]',
+    'bg-white text-[#0F2540] hover:bg-[#F6F8FB] hover:border-[#CBD5E1] border border-[#E2E8F0] shadow-[0_1px_2px_rgba(15,37,64,0.04)] dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700 dark:hover:bg-slate-700 dark:hover:border-slate-600',
   navy:
-    'bg-[#0F2540] text-white hover:bg-[#163254] border border-[#0F2540] shadow-[0_1px_2px_rgba(15,37,64,0.22)]',
+    'bg-[#0F2540] text-white hover:bg-[#163254] border border-[#0F2540] shadow-[0_1px_2px_rgba(15,37,64,0.22)] dark:bg-sky-600 dark:border-sky-500 dark:hover:bg-sky-500',
   ghost:
-    'bg-transparent text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] border border-transparent',
+    'bg-transparent text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] border border-transparent dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
   danger:
-    'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200',
+    'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-200 dark:border-rose-400/35 dark:hover:bg-rose-500/25',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
