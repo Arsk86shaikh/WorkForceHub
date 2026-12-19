@@ -106,6 +106,15 @@ public sealed class EmployeesController(IEmployeeService employeeService) : ApiC
         return ToActionResult(result);
     }
 
+    [HttpPost("sync-accounts")]
+    [Authorize(Roles = EmployeeWriteRoles)]
+    [ProducesResponseType<SyncAccountsResultDto>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<SyncAccountsResultDto>> SyncAccounts(CancellationToken cancellationToken)
+    {
+        var result = await employeeService.SyncAccountsAsync(cancellationToken);
+        return ToActionResult(result);
+    }
+
     [HttpPatch("{id:guid}/status")]
     [Authorize(Roles = AppRoles.CompanyAdmin)]
     [ProducesResponseType<EmployeeDto>(StatusCodes.Status200OK)]

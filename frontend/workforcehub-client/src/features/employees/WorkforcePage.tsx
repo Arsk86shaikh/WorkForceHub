@@ -9,6 +9,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   UserCheck,
@@ -22,7 +23,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { DetailDrawer } from '../../components/ui/DetailDrawer';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
+import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../../components/ui/StateViews';
 import type { AvailabilityStatus, Employee, EmploymentStatus } from '../../types/workforce';
 import { parseApiError, type ParsedApiError } from '../../utils/errorParser';
 import { authApi } from '../auth/authApi';
@@ -72,6 +73,7 @@ export function WorkforcePage() {
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [formError, setFormError] = useState<ParsedApiError | null>(null);
   const [actionError, setActionError] = useState<ParsedApiError | null>(null);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   const employeesQuery = useQuery({
     queryKey: [
@@ -184,6 +186,24 @@ export function WorkforcePage() {
     },
   });
 
+  const syncMutation = useMutation({
+    mutationFn: workforceApi.syncAccounts,
+    onSuccess: async (res) => {
+      setActionError(null);
+      setSyncMessage(
+        res.createdCount > 0
+          ? `Synced ${res.createdCount} registered login account(s) into the Workforce directory. Edit them to assign Department and Reporting Manager.`
+          : 'All registered Project Manager, Supervisor, and Worker accounts are already linked in the directory.',
+      );
+      await queryClient.invalidateQueries({ queryKey: ['employees'] });
+      await queryClient.invalidateQueries({ queryKey: ['teams'] });
+      await queryClient.invalidateQueries({ queryKey: ['departments'] });
+    },
+    onError: (err) => {
+      setActionError(parseApiError(err, 'Could not sync login accounts.'));
+    },
+  });
+
   function openCreateDrawer() {
     setEditingEmployee(null);
     setFormError(null);
@@ -242,11 +262,24 @@ export function WorkforcePage() {
         description="Search site personnel, departments, skills, reporting hierarchy (Admin → Project Manager → Supervisor → Employees), and user accounts."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {canManageEmployees && tab === 'directory' && (
-              <Button variant="primary" size="sm" onClick={openCreateDrawer}>
-                <Plus className="h-3.5 w-3.5" />
-                {isAdmin ? 'Add Employee' : 'Add Supervisor / Employee'}
-              </Button>
+            {canManageEmployees && tab !== 'accounts' && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={syncMutation.isPending}
+                  onClick={() => syncMutation.mutate()}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncMutation.isPending ? 'animate-spin' : ''}`} />
+                  {syncMutation.isPending ? 'Syncing...' : 'Sync Login Accounts'}
+                </Button>
+                {tab === 'directory' && (
+                  <Button variant="primary" size="sm" onClick={openCreateDrawer}>
+                    <Plus className="h-3.5 w-3.5" />
+                    {isAdmin ? 'Add Employee' : 'Add Supervisor / Employee'}
+                  </Button>
+                )}
+              </>
             )}
             <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-1">
               <button
@@ -292,6 +325,7 @@ export function WorkforcePage() {
         }
       />
 
+      {syncMessage && <SuccessBanner message={syncMessage} />}
       {tab === 'accounts' && isAdmin ? (
         <UserDirectoryPage />
       ) : tab === 'hierarchy' ? (

@@ -7,6 +7,7 @@ import type {
   Employee,
   EmploymentStatus,
   OrganizationHierarchy,
+  SyncAccountsResult,
   Team,
   TeamMember,
   TeamMemberAssignmentResult,
@@ -109,6 +110,11 @@ export const workforceApi = {
 
   async getHierarchy(): Promise<OrganizationHierarchy> {
     const { data } = await apiClient.get<OrganizationHierarchy>('/v1/employees/hierarchy');
+    return data;
+  },
+
+  async syncAccounts(): Promise<SyncAccountsResult> {
+    const { data } = await apiClient.post<SyncAccountsResult>('/v1/employees/sync-accounts');
     return data;
   },
 

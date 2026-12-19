@@ -162,3 +162,7 @@ public sealed record OrganizationHierarchyDto(
     int TotalSupervisors,
     int UnassignedDepartmentEmployees,
     IReadOnlyList<DepartmentHierarchyDto> Departments);
+
+public sealed record SyncAccountsResultDto(
+    int CreatedCount,
+    IReadOnlyList<EmployeeDto> CreatedEmployees);

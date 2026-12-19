@@ -19,4 +19,5 @@ public interface IEmployeeService
         IReadOnlyList<string> roles,
         CancellationToken cancellationToken);
     Task<Result<EmployeeDto>> UpdateStatusAsync(Guid id, UpdateEmployeeStatusRequest request, CancellationToken cancellationToken);
+    Task<Result<SyncAccountsResultDto>> SyncAccountsAsync(CancellationToken cancellationToken);
 }

@@ -455,7 +455,9 @@ export function TeamsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B4D]">Team Lead</label>
+            <label className="block text-xs font-semibold text-[#172B4D]">
+              Team Lead (Supervisor / Project Manager)
+            </label>
             <select
               {...teamForm.register('teamLeadEmployeeId')}
               className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
@@ -464,9 +466,13 @@ export function TeamsPage() {
               {activeEmployees.map((emp) => (
                 <option key={emp.id} value={emp.id}>
                   {emp.fullName} ({emp.employeeCode}) — {emp.designation}
+                  {emp.departmentName ? ` · ${emp.departmentName}` : ''}
                 </option>
               ))}
             </select>
+            <p className="mt-1 text-[11px] text-[#64748B]">
+              Appoint a Supervisor as Team Lead so they can assign department employees to this team. Missing a registered user? Use <strong className="text-[#172B4D]">Sync Login Accounts</strong> in Workforce.
+            </p>
           </div>
 
           <div>

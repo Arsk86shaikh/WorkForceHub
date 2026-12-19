@@ -529,6 +529,108 @@ public sealed class EmployeeService(
         return Result<EmployeeDto>.Success(mapped[0]);
     }
 
+    public async Task<Result<SyncAccountsResultDto>> SyncAccountsAsync(CancellationToken cancellationToken)
+    {
+        var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+
+        var existingEmployees = await dbContext.Employees
+            .AsNoTracking()
+            .Where(e => e.CompanyId == company.Id)
+            .Select(e => new { e.UserId, e.Email, e.EmployeeCode })
+            .ToListAsync(cancellationToken);
+
+        var linkedUserIds = existingEmployees
+            .Where(e => e.UserId.HasValue)
+            .Select(e => e.UserId!.Value)
+            .ToHashSet();
+        var usedEmails = existingEmployees
+            .Select(e => e.Email.ToLowerInvariant())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var usedCodes = existingEmployees
+            .Select(e => e.EmployeeCode.ToUpperInvariant())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var usersWithRoles = await (from u in dbContext.Users.AsNoTracking()
+                                    join ur in dbContext.UserRoles.AsNoTracking() on u.Id equals ur.UserId
+                                    join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                                    where u.IsActive &&
+                                          (r.Name == AppRoles.ProjectManager ||
+                                           r.Name == AppRoles.Supervisor ||
+                                           r.Name == AppRoles.Worker)
+                                    orderby r.Name, u.FullName
+                                    select new
+                                    {
+                                        u.Id,
+                                        u.FullName,
+                                        u.Email,
+                                        RoleName = r.Name!
+                                    })
+            .ToListAsync(cancellationToken);
+
+        string NextCode(string prefix)
+        {
+            var seq = 1;
+            string code;
+            do
+            {
+                code = $"{prefix}-{seq:000}";
+                seq++;
+            } while (usedCodes.Contains(code));
+
+            usedCodes.Add(code);
+            return code;
+        }
+
+        var created = new List<Employee>();
+        foreach (var account in usersWithRoles.GroupBy(x => x.Id).Select(g => g.First()))
+        {
+            var normalizedEmail = (account.Email ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(normalizedEmail) ||
+                linkedUserIds.Contains(account.Id) ||
+                usedEmails.Contains(normalizedEmail))
+            {
+                continue;
+            }
+
+            var (prefix, designation) = account.RoleName switch
+            {
+                AppRoles.ProjectManager => ("PM", "Project Manager"),
+                AppRoles.Supervisor => ("SUP", "Site Supervisor"),
+                _ => ("EMP", "Field Worker")
+            };
+
+            var emp = Employee.Create(
+                company.Id,
+                NextCode(prefix),
+                account.FullName,
+                normalizedEmail,
+                phone: null,
+                departmentId: null,
+                managerEmployeeId: null,
+                userId: account.Id,
+                designation: designation,
+                workLocation: null,
+                skills: [],
+                availability: AvailabilityStatus.Available,
+                utcNow: now);
+
+            dbContext.Employees.Add(emp);
+            created.Add(emp);
+            linkedUserIds.Add(account.Id);
+            usedEmails.Add(normalizedEmail);
+        }
+
+        if (created.Count > 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            logger.LogInformation("Synced {Count} registered user account(s) into employee directory.", created.Count);
+        }
+
+        var mapped = await MapEmployeesAsync(created, cancellationToken);
+        return Result<SyncAccountsResultDto>.Success(new SyncAccountsResultDto(created.Count, mapped));
+    }
+
     private async Task<Result> ValidateEmployeeInputsAsync(
         Guid companyId,
         Guid? employeeId,

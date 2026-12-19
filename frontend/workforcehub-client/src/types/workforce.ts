@@ -146,3 +146,8 @@ export interface OrganizationHierarchy {
   unassignedDepartmentEmployees: number;
   departments: DepartmentHierarchy[];
 }
+
+export interface SyncAccountsResult {
+  createdCount: number;
+  createdEmployees: Employee[];
+}
