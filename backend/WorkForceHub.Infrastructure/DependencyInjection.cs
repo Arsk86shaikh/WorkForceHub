@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using WorkForceHub.Application.Features.Attendance;
 using WorkForceHub.Application.Features.Auth;
 using WorkForceHub.Application.Features.Clients;
 using WorkForceHub.Application.Features.Company;
@@ -119,6 +120,7 @@ public static class DependencyInjection
         services.AddScoped<IClientService, ClientService>();
         services.AddScoped<IProjectService, ProjectService>();
         services.AddScoped<ITaskService, TaskService>();
+        services.AddScoped<IAttendanceService, AttendanceService>();
         services.AddScoped<IDatabaseHealthChecker, PostgresHealthChecker>();
 
         return services;
