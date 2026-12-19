@@ -15,6 +15,7 @@ import { LeavesPage } from './features/leaves/LeavesPage';
 import { ProjectsPage } from './features/projects/ProjectsPage';
 import { ReportsPage } from './features/reports/ReportsPage';
 import { SettingsPage } from './features/settings/SettingsPage';
+import { SubscriptionPage } from './features/subscription/SubscriptionPage';
 import { TasksPage } from './features/tasks/TasksPage';
 import { TeamsPage } from './features/teams/TeamsPage';
 import { ProtectedRoute } from './routes/ProtectedRoute';
@@ -120,6 +121,10 @@ export function App() {
             }
           >
             <Route path="/reports" element={<ReportsPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute requiredRoles={['CompanyAdmin', 'ProjectManager']} />}>
+            <Route path="/subscription" element={<SubscriptionPage />} />
           </Route>
 
           <Route element={<ProtectedRoute requiredRoles={['CompanyAdmin']} />}>

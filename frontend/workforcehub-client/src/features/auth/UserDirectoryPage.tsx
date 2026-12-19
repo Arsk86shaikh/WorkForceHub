@@ -1,12 +1,30 @@
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, EyeOff, Plus, UserCheck, UserPlus, UserX, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  FolderKanban,
+  Plus,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+  Users,
+  UserX,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { Link, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
+import { useLanguage } from '../../app/appPreferences';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { APP_ROLES, ROLE_META, type AppRole } from '../../types/auth';
 import { parseApiError, type ParsedApiError } from '../../utils/errorParser';
@@ -28,15 +46,33 @@ const createUserSchema = z.object({
 
 type CreateUserFormValues = z.infer<typeof createUserSchema>;
 
+const QUICK_ROLES: { role: AppRole; label: string; icon: typeof Users }[] = [
+  { role: 'ProjectManager', label: 'Project Manager', icon: FolderKanban },
+  { role: 'Supervisor', label: 'Supervisor', icon: Users },
+  { role: 'Worker', label: 'Employee / Worker', icon: Wrench },
+  { role: 'Client', label: 'Client', icon: Building2 },
+  { role: 'CompanyAdmin', label: 'Company Admin', icon: ShieldCheck },
+];
+
 export function UserDirectoryPage() {
   const { user: currentUser } = useAuth();
+  const { t } = useLanguage();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialRoleParam = searchParams.get('role');
+  const validInitialRole: AppRole =
+    initialRoleParam && APP_ROLES.includes(initialRoleParam as AppRole)
+      ? (initialRoleParam as AppRole)
+      : 'ProjectManager';
+  const shouldAutoOpen = searchParams.get('register') === '1' || Boolean(initialRoleParam);
 
   const [page, setPage] = useState(1);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(shouldAutoOpen);
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<ParsedApiError | null>(null);
   const [actionError, setActionError] = useState<ParsedApiError | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const usersQuery = useQuery({
     queryKey: ['auth-users', page],
@@ -48,19 +84,27 @@ export function UserDirectoryPage() {
     defaultValues: {
       fullName: '',
       email: '',
-      role: 'Worker',
+      role: validInitialRole,
       password: '',
     },
   });
 
   const createMutation = useMutation({
     mutationFn: authApi.createUser,
-    onSuccess: async () => {
+    onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['auth-users'] });
       await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      form.reset({ fullName: '', email: '', role: 'Worker', password: '' });
+      await queryClient.invalidateQueries({ queryKey: ['subscription-usage'] });
+      const createdRole = (created.roles[0] ?? 'Worker') as AppRole;
+      setSuccessMsg(
+        `Registered ${created.fullName} (${created.email}) as ${ROLE_META[createdRole].label}. They can now sign in with their email, password, and role.`,
+      );
+      form.reset({ fullName: '', email: '', role: 'ProjectManager', password: '' });
       setFormError(null);
       setDrawerOpen(false);
+      if (searchParams.has('register') || searchParams.has('role')) {
+        setSearchParams({}, { replace: true });
+      }
     },
     onError: (err) => {
       setFormError(parseApiError(err, 'Could not create user.'));
@@ -80,30 +124,67 @@ export function UserDirectoryPage() {
     },
   });
 
+  function openRegisterForRole(role: AppRole) {
+    setFormError(null);
+    setSuccessMsg(null);
+    form.setValue('role', role);
+    setDrawerOpen(true);
+  }
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-[#172B4D]">
-            Company User Accounts
-          </h2>
-          <p className="mt-0.5 text-xs text-[#64748B]">
-            Provision accounts across all 5 roles and enforce immediate activation/deactivation.
-          </p>
-        </div>
+      <PageHeader
+        title={t('users.title')}
+        description={t('users.subtitle')}
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => openRegisterForRole('ProjectManager')}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t('users.registerButton')}
+          </Button>
+        }
+      />
 
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => {
-            setFormError(null);
-            setDrawerOpen(true);
-          }}
+      <Card className="p-4">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
+          {t('users.quickRegister')}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {QUICK_ROLES.map(({ role, label, icon: Icon }) => (
+            <button
+              key={role}
+              type="button"
+              onClick={() => openRegisterForRole(role)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F6F8FB] px-3 py-2 text-xs font-semibold text-[#0F2540] transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA] hover:text-[#0F766E] dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-[#14B8A6] dark:hover:bg-[#0D9488]/20 dark:hover:text-teal-200"
+            >
+              <Icon className="h-3.5 w-3.5 text-[#0D9488]" />
+              + {label}
+            </button>
+          ))}
+        </div>
+      </Card>
+
+      {successMsg && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200"
         >
-          <Plus className="h-3.5 w-3.5" />
-          Provision Account
-        </Button>
-      </div>
+          <span className="flex items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{successMsg}</span>
+          </span>
+          <Link
+            to="/workforce"
+            className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline hover:text-emerald-950 dark:text-emerald-300"
+          >
+            Sync in Workforce Hierarchy
+            <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+      )}
 
       {actionError && (
         <ErrorState title={actionError.title} message={actionError.detail} />
@@ -111,17 +192,17 @@ export function UserDirectoryPage() {
 
       {drawerOpen && (
         <Card className="border-[#0D9488]/40 p-5">
-          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3.5">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3.5 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <UserPlus className="h-4 w-4 text-[#0D9488]" />
-              <h3 className="text-sm font-semibold text-[#172B4D]">
-                Provision New Workforce Account
+              <h3 className="text-sm font-semibold text-[#0F172A] dark:text-white">
+                Register New Workforce Account
               </h3>
             </div>
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
-              className="rounded-md p-1 text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#172B4D]"
+              className="rounded-md p-1 text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#172B4D] dark:hover:bg-slate-800 dark:hover:text-white"
               aria-label="Close form"
             >
               <X className="h-4 w-4" />
@@ -131,7 +212,7 @@ export function UserDirectoryPage() {
           {formError && (
             <div
               role="alert"
-              className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
+              className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200"
             >
               <div className="font-semibold">{formError.title}</div>
               <div className="mt-0.5">{formError.detail}</div>
@@ -151,7 +232,10 @@ export function UserDirectoryPage() {
             noValidate
           >
             <div>
-              <label htmlFor="user-fullName" className="block text-xs font-semibold text-[#172B4D]">
+              <label
+                htmlFor="user-fullName"
+                className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200"
+              >
                 Full Name
               </label>
               <input
@@ -169,7 +253,10 @@ export function UserDirectoryPage() {
             </div>
 
             <div>
-              <label htmlFor="user-email" className="block text-xs font-semibold text-[#172B4D]">
+              <label
+                htmlFor="user-email"
+                className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200"
+              >
                 Work Email
               </label>
               <input
@@ -187,7 +274,10 @@ export function UserDirectoryPage() {
             </div>
 
             <div>
-              <label htmlFor="user-role" className="block text-xs font-semibold text-[#172B4D]">
+              <label
+                htmlFor="user-role"
+                className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200"
+              >
                 Assigned Role
               </label>
               <select
@@ -204,7 +294,10 @@ export function UserDirectoryPage() {
             </div>
 
             <div>
-              <label htmlFor="user-password" className="block text-xs font-semibold text-[#172B4D]">
+              <label
+                htmlFor="user-password"
+                className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200"
+              >
                 Temporary Password
               </label>
               <div className="relative mt-1">
@@ -218,7 +311,7 @@ export function UserDirectoryPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-2.5 flex items-center text-[#64748B] hover:text-[#172B4D]"
+                  className="absolute inset-y-0 right-2.5 flex items-center text-[#64748B] hover:text-[#172B4D] dark:hover:text-white"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -236,7 +329,7 @@ export function UserDirectoryPage() {
                 Cancel
               </Button>
               <Button type="submit" variant="primary" size="sm" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Creating...' : 'Create User'}
+                {createMutation.isPending ? 'Creating...' : 'Create Account'}
               </Button>
             </div>
           </form>
@@ -253,13 +346,13 @@ export function UserDirectoryPage() {
       ) : !usersQuery.data?.items.length ? (
         <EmptyState
           title="No user accounts found"
-          description="Provision your first employee, manager, supervisor, or client account above."
+          description="Register your first Project Manager, Supervisor, Employee, or Client above."
         />
       ) : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#64748B]">
+              <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#64748B] dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
                 <tr>
                   <th className="px-5 py-3">Member</th>
                   <th className="px-4 py-3">Role</th>
@@ -268,17 +361,21 @@ export function UserDirectoryPage() {
                   <th className="px-4 py-3 text-right">Access</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E2E8F0]">
+              <tbody className="divide-y divide-[#E2E8F0] dark:divide-slate-800">
                 {usersQuery.data.items.map((account) => {
                   const role = (account.roles[0] ?? 'Worker') as AppRole;
                   const meta = ROLE_META[role] ?? ROLE_META.Worker;
                   const isSelf = account.id === currentUser?.id;
 
                   return (
-                    <tr key={account.id} className="hover:bg-[#F8FAFC]">
+                    <tr key={account.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/50">
                       <td className="px-5 py-3.5">
-                        <div className="font-semibold text-[#172B4D]">{account.fullName}</div>
-                        <div className="text-xs text-[#64748B]">{account.email}</div>
+                        <div className="font-semibold text-[#0F172A] dark:text-white">
+                          {account.fullName}
+                        </div>
+                        <div className="text-xs text-[#64748B] dark:text-slate-400">
+                          {account.email}
+                        </div>
                       </td>
                       <td className="px-4 py-3.5">
                         <span
@@ -298,14 +395,16 @@ export function UserDirectoryPage() {
                           </Badge>
                         )}
                       </td>
-                      <td className="tabular-nums px-4 py-3.5 text-xs text-[#64748B]">
+                      <td className="tabular-nums px-4 py-3.5 text-xs text-[#64748B] dark:text-slate-400">
                         {account.lastLoginAtUtc
                           ? new Date(account.lastLoginAtUtc).toLocaleString()
                           : 'Never'}
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         {isSelf ? (
-                          <span className="text-xs text-[#64748B]">Current Admin</span>
+                          <span className="text-xs text-[#64748B] dark:text-slate-400">
+                            Current Admin
+                          </span>
                         ) : account.isActive ? (
                           <Button
                             variant="danger"
@@ -340,7 +439,7 @@ export function UserDirectoryPage() {
           </div>
 
           {usersQuery.data.totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-[#E2E8F0] px-5 py-3 text-xs text-[#64748B]">
+            <div className="flex items-center justify-between border-t border-[#E2E8F0] px-5 py-3 text-xs text-[#64748B] dark:border-slate-800 dark:text-slate-400">
               <span>
                 Page {usersQuery.data.page} of {usersQuery.data.totalPages} (
                 {usersQuery.data.totalCount} total)
