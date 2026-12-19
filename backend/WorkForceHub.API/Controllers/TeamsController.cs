@@ -112,4 +112,24 @@ public sealed class TeamsController(ITeamService teamService) : ApiControllerBas
         var result = await teamService.EndMemberAsync(id, memberId, request, userId.Value, GetCurrentUserRoles(), cancellationToken);
         return ToActionResult(result);
     }
+
+    [HttpDelete("{id:guid}/members/{memberId:guid}")]
+    [Authorize(Roles = TeamMemberWriteRoles)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RemoveMember(
+        Guid id,
+        Guid memberId,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await teamService.RemoveMemberAsync(id, memberId, userId.Value, GetCurrentUserRoles(), cancellationToken);
+        return result.IsSuccess ? NoContent() : ToProblemResult(result);
+    }
 }

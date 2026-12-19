@@ -6,6 +6,7 @@ import {
   CalendarRange,
   Pencil,
   Plus,
+  Trash2,
   UserMinus,
   UserPlus,
   UsersRound,
@@ -154,6 +155,15 @@ export function TeamsPage() {
   const endMemberMutation = useMutation({
     mutationFn: ({ teamId, memberId }: { teamId: string; memberId: string }) =>
       workforceApi.endTeamMember(teamId, memberId, todayIsoDate()),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['teams'] });
+      await queryClient.invalidateQueries({ queryKey: ['employees'] });
+    },
+  });
+
+  const removeMemberMutation = useMutation({
+    mutationFn: ({ teamId, memberId }: { teamId: string; memberId: string }) =>
+      workforceApi.removeTeamMember(teamId, memberId),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['teams'] });
       await queryClient.invalidateQueries({ queryKey: ['employees'] });
@@ -361,21 +371,39 @@ export function TeamsPage() {
                             <Badge variant={member.isActive ? 'success' : 'neutral'}>
                               {member.isActive ? 'Active' : 'Ended'}
                             </Badge>
-                            {canEditTeamMembers(team) && member.isActive && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                disabled={endMemberMutation.isPending}
-                                onClick={() =>
-                                  endMemberMutation.mutate({
-                                    teamId: team.id,
-                                    memberId: member.id,
-                                  })
-                                }
-                              >
-                                <UserMinus className="h-3 w-3" />
-                                End
-                              </Button>
+                            {canEditTeamMembers(team) && (
+                              <>
+                                {member.isActive && (
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={endMemberMutation.isPending}
+                                    onClick={() =>
+                                      endMemberMutation.mutate({
+                                        teamId: team.id,
+                                        memberId: member.id,
+                                      })
+                                    }
+                                  >
+                                    <UserMinus className="h-3 w-3" />
+                                    End
+                                  </Button>
+                                )}
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  disabled={removeMemberMutation.isPending}
+                                  onClick={() =>
+                                    removeMemberMutation.mutate({
+                                      teamId: team.id,
+                                      memberId: member.id,
+                                    })
+                                  }
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  Remove
+                                </Button>
+                              </>
                             )}
                           </div>
                         </div>

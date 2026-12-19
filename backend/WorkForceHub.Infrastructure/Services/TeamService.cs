@@ -270,6 +270,45 @@ public sealed class TeamService(
         return Result<TeamMemberDto>.Success(ToMemberDto(member, employee, today));
     }
 
+    public async Task<Result> RemoveMemberAsync(
+        Guid teamId,
+        Guid memberId,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken)
+    {
+        var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
+
+        var team = await dbContext.Teams
+            .AsNoTracking()
+            .SingleOrDefaultAsync(t => t.Id == teamId && t.CompanyId == company.Id, cancellationToken);
+
+        if (team is null)
+        {
+            return Result.NotFound("Team not found.");
+        }
+
+        if (!await CanManageTeamMembersAsync(company.Id, team.TeamLeadEmployeeId, currentUserId, roles, cancellationToken))
+        {
+            return Result.Forbidden(
+                "Supervisors can only remove members from teams where they are the appointed team lead.");
+        }
+
+        var member = await dbContext.TeamMembers
+            .SingleOrDefaultAsync(tm => tm.Id == memberId && tm.TeamId == teamId, cancellationToken);
+
+        if (member is null)
+        {
+            return Result.NotFound("Team membership not found.");
+        }
+
+        dbContext.TeamMembers.Remove(member);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation("Removed team membership {MemberId} from Team {TeamId}.", memberId, teamId);
+        return Result.Success();
+    }
+
     private async Task<bool> CanManageTeamMembersAsync(
         Guid companyId,
         Guid? teamLeadEmployeeId,

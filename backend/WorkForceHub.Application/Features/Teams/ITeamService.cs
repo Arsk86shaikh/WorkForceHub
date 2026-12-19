@@ -21,4 +21,10 @@ public interface ITeamService
         Guid currentUserId,
         IReadOnlyList<string> roles,
         CancellationToken cancellationToken);
+    Task<Result> RemoveMemberAsync(
+        Guid teamId,
+        Guid memberId,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken);
 }

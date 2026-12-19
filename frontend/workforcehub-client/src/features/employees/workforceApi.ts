@@ -175,4 +175,8 @@ export const workforceApi = {
     );
     return data;
   },
+
+  async removeTeamMember(teamId: string, memberId: string): Promise<void> {
+    await apiClient.delete(`/v1/teams/${teamId}/members/${memberId}`);
+  },
 };
