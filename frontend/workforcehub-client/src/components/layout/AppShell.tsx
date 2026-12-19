@@ -12,7 +12,6 @@ import {
   ChevronRight,
   FileText,
   FolderKanban,
-  HardHat,
   KanbanSquare,
   LayoutDashboard,
   LogOut,
@@ -26,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { BrandLogo } from '../ui/BrandLogo';
 import { useAuth } from '../../features/auth/useAuth';
 import { workforceApi } from '../../features/employees/workforceApi';
 import { getDashboardRouteForRole } from '../../features/landing/roleRouting';
@@ -192,25 +192,15 @@ export function AppShell() {
     const isCollapsed = !isMobile && collapsed;
 
     return (
-      <div className="flex h-full flex-col justify-between bg-[#142D4E] text-white">
+      <div className="flex h-full flex-col justify-between bg-[#0F2540] text-white">
         <div>
           <div
-            className={`flex items-center border-b border-white/10 px-4 py-3.5 ${
+            className={`flex items-center border-b border-white/10 px-4 py-4 ${
               isCollapsed ? 'justify-center' : 'justify-between'
             }`}
           >
-            <Link to={dashboardRoute} className="flex items-center gap-2.5 overflow-hidden">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#0D9488] text-white">
-                <HardHat className="h-4 w-4" />
-              </div>
-              {!isCollapsed && (
-                <div className="truncate">
-                  <div className="text-sm font-bold tracking-tight text-white">WorkForceHub</div>
-                  <div className="truncate text-[10px] font-medium text-slate-300">
-                    {organizationSubtitle}
-                  </div>
-                </div>
-              )}
+            <Link to={dashboardRoute} className="overflow-hidden" aria-label="WorkAxis Dashboard">
+              <BrandLogo variant="dark" size="sm" collapsed={isCollapsed} showTagline />
             </Link>
 
             {isMobile ? (
@@ -249,7 +239,7 @@ export function AppShell() {
             </div>
           )}
 
-          <nav className="space-y-0.5 px-2.5 py-3">
+          <nav className="space-y-1 px-3 py-4">
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -259,12 +249,12 @@ export function AppShell() {
                   title={isCollapsed ? item.label : undefined}
                   onClick={() => setMobileOpen(false)}
                   className={({ isActive }) =>
-                    `flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                    `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-all ${
                       isCollapsed ? 'justify-center px-2' : ''
                     } ${
                       isActive
-                        ? 'bg-[#0D9488] text-white shadow-xs'
-                        : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                        ? 'bg-[#0D9488] font-semibold text-white shadow-[0_2px_8px_rgba(13,148,136,0.35)]'
+                        : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'
                     }`
                   }
                 >
@@ -278,29 +268,32 @@ export function AppShell() {
 
         <div className="border-t border-white/10 p-3">
           {!isCollapsed ? (
-            <div className="mb-2.5 flex items-center justify-between rounded-md bg-black/20 px-2.5 py-2 text-[11px]">
-              <span className="flex items-center gap-1.5 text-slate-300">
-                <CheckCircle2 className="h-3.5 w-3.5 text-teal-300" />
-                Workspace
-              </span>
-              <span
-                className={`inline-flex items-center gap-1.5 font-medium ${
-                  workspaceOnline ? 'text-emerald-300' : 'text-slate-300'
-                }`}
-              >
+            <div className="mb-2.5 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-medium text-slate-200">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#2DD4BF]" />
+                  Professional Plan
+                </span>
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    workspaceOnline ? 'bg-emerald-400' : 'bg-teal-400'
+                  className={`inline-flex items-center gap-1.5 font-semibold ${
+                    workspaceOnline ? 'text-emerald-300' : 'text-[#5EEAD4]'
                   }`}
-                />
-                {workspaceOnline ? 'Online' : 'Active'}
-              </span>
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      workspaceOnline ? 'bg-emerald-400' : 'bg-[#2DD4BF]'
+                    }`}
+                  />
+                  {workspaceOnline ? 'Online' : 'Active'}
+                </span>
+              </div>
+              <div className="mt-1 truncate text-[10px] text-slate-400">{organizationSubtitle}</div>
             </div>
           ) : (
-            <div title="Workspace Active" className="mb-2.5 flex justify-center">
+            <div title="Professional Plan — Active" className="mb-2.5 flex justify-center">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  workspaceOnline ? 'bg-emerald-400' : 'bg-teal-400'
+                  workspaceOnline ? 'bg-emerald-400' : 'bg-[#2DD4BF]'
                 }`}
               />
             </div>
@@ -310,7 +303,7 @@ export function AppShell() {
             type="button"
             onClick={() => void logout()}
             title="Sign Out"
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white"
+            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/[0.05] px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10 hover:text-white"
           >
             <LogOut className="h-3.5 w-3.5 shrink-0" />
             {!isCollapsed && <span>Sign Out</span>}
@@ -321,10 +314,10 @@ export function AppShell() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#172B4D] lg:flex">
+    <div className="min-h-screen bg-[#F6F8FB] text-[#0F172A] lg:flex">
       <aside
-        className={`hidden shrink-0 border-r border-[#142D4E] transition-all duration-150 lg:block ${
-          collapsed ? 'w-16' : 'w-60'
+        className={`hidden shrink-0 border-r border-[#0F2540] transition-all duration-150 lg:block ${
+          collapsed ? 'w-[68px]' : 'w-64'
         }`}
       >
         <div className="sticky top-0 h-screen">{renderSidebar(false)}</div>
@@ -335,7 +328,7 @@ export function AppShell() {
           <div className="w-64 max-w-[82vw]">{renderSidebar(true)}</div>
           <button
             type="button"
-            className="flex-1 bg-[#142D4E]/50"
+            className="flex-1 bg-[#0F2540]/55 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
             aria-label="Dismiss navigation overlay"
           />
@@ -343,13 +336,13 @@ export function AppShell() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white px-4 py-2.5 sm:px-6">
+        <header className="sticky top-0 z-30 border-b border-[#E2E8F0]/80 bg-white/95 px-4 py-3 backdrop-blur-md sm:px-6">
           <div className="flex items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
-                className="rounded-lg border border-[#E2E8F0] p-1.5 text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#172B4D] lg:hidden"
+                className="rounded-lg border border-[#E2E8F0] p-1.5 text-[#475569] hover:bg-[#F6F8FB] hover:text-[#0F172A] lg:hidden"
                 aria-label="Open navigation"
               >
                 <Menu className="h-4 w-4" />
@@ -363,9 +356,9 @@ export function AppShell() {
                     setNotificationsOpen(false);
                     setProfileMenuOpen(false);
                   }}
-                  className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#172B4D] hover:bg-white"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F6F8FB] px-3 py-1.5 text-xs font-semibold text-[#0F2540] transition-colors hover:border-[#CBD5E1] hover:bg-white"
                 >
-                  <Building2 className="h-3.5 w-3.5 text-[#142D4E]" />
+                  <Building2 className="h-3.5 w-3.5 text-[#0D9488]" />
                   <span className="max-w-[160px] truncate sm:max-w-xs">
                     {organizationLabel}
                   </span>
@@ -373,13 +366,18 @@ export function AppShell() {
                 </button>
 
                 {workspaceMenuOpen && (
-                  <div className="absolute left-0 z-40 mt-1.5 w-72 rounded-lg border border-[#E2E8F0] bg-white p-2 shadow-lg">
-                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
-                      {isClientRole ? 'Client Portal Scope' : 'Company Organization'}
+                  <div className="absolute left-0 z-40 mt-2 w-72 rounded-xl border border-[#E2E8F0] bg-white p-2 shadow-[0_12px_32px_-8px_rgba(15,37,64,0.16)]">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                        {isClientRole ? 'Client Portal Scope' : 'Company Organization'}
+                      </span>
+                      <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-semibold text-[#0F766E]">
+                        Pro Plan
+                      </span>
                     </div>
-                    <div className="mt-1 flex items-center justify-between rounded-md bg-[#F8FAFC] px-2.5 py-2 text-xs">
+                    <div className="mt-1 flex items-center justify-between rounded-lg bg-[#F6F8FB] px-2.5 py-2 text-xs">
                       <div className="min-w-0 pr-2">
-                        <div className="truncate font-semibold text-[#172B4D]">
+                        <div className="truncate font-semibold text-[#0F172A]">
                           {organizationLabel}
                         </div>
                         <div className="truncate text-[11px] text-[#64748B]">
@@ -396,7 +394,7 @@ export function AppShell() {
                       <Link
                         to="/settings"
                         onClick={() => setWorkspaceMenuOpen(false)}
-                        className="mt-1.5 flex items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium text-[#0D9488] hover:bg-[#0D9488]/10"
+                        className="mt-1.5 flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA]"
                       >
                         <span>Organization &amp; Security Settings</span>
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -411,11 +409,11 @@ export function AppShell() {
                 className="hidden items-center gap-1.5 text-xs text-[#64748B] md:flex"
               >
                 <span className="text-[#E2E8F0]">|</span>
-                <Link to={dashboardRoute} className="hover:text-[#172B4D]">
-                  WorkForceHub
+                <Link to={dashboardRoute} className="font-medium hover:text-[#0F2540]">
+                  WorkAxis
                 </Link>
                 <ChevronRight className="h-3.5 w-3.5" />
-                <span className="font-medium text-[#172B4D]">{breadcrumbLabel}</span>
+                <span className="font-semibold text-[#0F172A]">{breadcrumbLabel}</span>
               </nav>
             </div>
 
@@ -488,7 +486,7 @@ export function AppShell() {
                     }}
                     className="flex items-center gap-2.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left hover:bg-[#F8FAFC]"
                   >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#142D4E] text-xs font-semibold text-white">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F2540] text-xs font-bold text-white">
                       {initials}
                     </div>
                     <div className="hidden sm:block">

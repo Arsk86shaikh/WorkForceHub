@@ -5,17 +5,20 @@ type ButtonSize = 'sm' | 'md';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-[#0D9488] text-white hover:bg-[#0F766E] border border-[#0D9488] shadow-xs',
+    'bg-[#0D9488] text-white hover:bg-[#0F766E] border border-[#0D9488] shadow-[0_1px_2px_rgba(13,148,136,0.25)] hover:shadow-[0_4px_12px_rgba(13,148,136,0.22)]',
   secondary:
-    'bg-white text-[#172B4D] hover:bg-[#F8FAFC] border border-[#E2E8F0] shadow-xs',
-  navy: 'bg-[#142D4E] text-white hover:bg-[#0F233D] border border-[#142D4E] shadow-xs',
-  ghost: 'bg-transparent text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#172B4D] border border-transparent',
-  danger: 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200',
+    'bg-white text-[#0F2540] hover:bg-[#F6F8FB] hover:border-[#CBD5E1] border border-[#E2E8F0] shadow-[0_1px_2px_rgba(15,37,64,0.04)]',
+  navy:
+    'bg-[#0F2540] text-white hover:bg-[#163254] border border-[#0F2540] shadow-[0_1px_2px_rgba(15,37,64,0.22)]',
+  ghost:
+    'bg-transparent text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A] border border-transparent',
+  danger:
+    'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-xs',
-  md: 'px-4 py-2 text-sm',
+  sm: 'px-3.5 py-1.5 text-xs',
+  md: 'px-4.5 py-2.5 text-[13px]',
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -35,7 +38,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-semibold tracking-[-0.005em] transition-all duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...props}
     >
       {children}

@@ -28,7 +28,7 @@ export function parseApiError(error: unknown, fallback = 'Request failed.'): Par
   if (!error.response) {
     return {
       title: 'Backend unreachable',
-      detail: 'Could not reach WorkForceHub API. Ensure the backend server is running.',
+      detail: 'Could not reach WorkAxis API. Ensure the backend server is running.',
       fieldErrors: [],
     };
   }

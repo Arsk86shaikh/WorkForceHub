@@ -11,9 +11,9 @@ interface StatCardProps {
 }
 
 const TREND_CLASSES = {
-  positive: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-  warning: 'text-amber-800 bg-amber-50 border-amber-200',
-  neutral: 'text-[#64748B] bg-[#F8FAFC] border-[#E2E8F0]',
+  positive: 'text-emerald-700 bg-emerald-50 border-emerald-200/90',
+  warning: 'text-amber-800 bg-amber-50 border-amber-200/90',
+  neutral: 'text-[#475569] bg-[#F6F8FB] border-[#E2E8F0]',
 };
 
 export function StatCard({
@@ -25,28 +25,28 @@ export function StatCard({
   trendTone = 'neutral',
 }: StatCardProps) {
   return (
-    <Card className="p-4">
+    <Card className="group p-5 transition-all duration-150 hover:border-[#0D9488]/30 hover:shadow-[0_4px_14px_rgba(15,37,64,0.06)]">
       <div className="flex items-start justify-between gap-3">
-        <div className="text-xs font-medium text-[#64748B]">{label}</div>
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-[#142D4E]">
+        <div className="text-xs font-semibold tracking-[0.01em] text-[#64748B]">{label}</div>
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F6F8FB] text-[#0F2540] transition-colors group-hover:border-[#0D9488]/25 group-hover:bg-[#F0FDFA] group-hover:text-[#0D9488]">
           {icon}
         </div>
       </div>
 
-      <div className="mt-2 flex items-baseline justify-between gap-2">
-        <div className="tabular-nums text-2xl font-semibold tracking-tight text-[#172B4D]">
+      <div className="mt-2.5 flex items-baseline justify-between gap-2">
+        <div className="tabular-nums font-[var(--font-display)] text-2xl font-bold tracking-[-0.025em] text-[#0F172A]">
           {value}
         </div>
         {trend && (
           <span
-            className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${TREND_CLASSES[trendTone]}`}
+            className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${TREND_CLASSES[trendTone]}`}
           >
             {trend}
           </span>
         )}
       </div>
 
-      {helper && <p className="mt-1.5 text-xs text-[#64748B]">{helper}</p>}
+      {helper && <p className="mt-2 text-xs text-[#64748B]">{helper}</p>}
     </Card>
   );
 }

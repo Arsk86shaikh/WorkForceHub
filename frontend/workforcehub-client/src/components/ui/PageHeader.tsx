@@ -10,10 +10,10 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-[#172B4D] sm:text-2xl">
+        <h1 className="font-[var(--font-display)] text-xl font-bold tracking-[-0.025em] text-[#0F172A] sm:text-2xl">
           {title}
         </h1>
-        {description && <p className="mt-1 text-sm text-[#64748B]">{description}</p>}
+        {description && <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-[#64748B]">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
     </div>

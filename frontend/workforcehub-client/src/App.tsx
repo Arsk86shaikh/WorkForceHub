@@ -24,10 +24,10 @@ function HomePortalRoute() {
 
   if (isBootstrapping) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] text-[#172B4D]">
+      <div className="flex min-h-screen items-center justify-center bg-[#F6F8FB] text-[#0F172A]">
         <div className="flex flex-col items-center gap-3">
           <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#0D9488] border-t-transparent" />
-          <p className="text-sm text-[#64748B]">Loading WorkForceHub...</p>
+          <p className="text-sm font-medium text-[#64748B]">Loading WorkAxis...</p>
         </div>
       </div>
     );
