@@ -61,6 +61,7 @@ export function TeamsPage() {
   const [memberDrawerTeam, setMemberDrawerTeam] = useState<Team | null>(null);
   const [memberDepartmentFilter, setMemberDepartmentFilter] = useState('');
   const [memberFormError, setMemberFormError] = useState<ParsedApiError | null>(null);
+  const [rosterActionError, setRosterActionError] = useState<ParsedApiError | null>(null);
   const [workloadWarning, setWorkloadWarning] = useState<string | null>(null);
 
   const teamsQuery = useQuery({
@@ -156,8 +157,12 @@ export function TeamsPage() {
     mutationFn: ({ teamId, memberId }: { teamId: string; memberId: string }) =>
       workforceApi.endTeamMember(teamId, memberId, todayIsoDate()),
     onSuccess: async () => {
+      setRosterActionError(null);
       await queryClient.invalidateQueries({ queryKey: ['teams'] });
       await queryClient.invalidateQueries({ queryKey: ['employees'] });
+    },
+    onError: (err) => {
+      setRosterActionError(parseApiError(err, 'Could not end team assignment.'));
     },
   });
 
@@ -165,8 +170,12 @@ export function TeamsPage() {
     mutationFn: ({ teamId, memberId }: { teamId: string; memberId: string }) =>
       workforceApi.removeTeamMember(teamId, memberId),
     onSuccess: async () => {
+      setRosterActionError(null);
       await queryClient.invalidateQueries({ queryKey: ['teams'] });
       await queryClient.invalidateQueries({ queryKey: ['employees'] });
+    },
+    onError: (err) => {
+      setRosterActionError(parseApiError(err, 'Could not remove team member.'));
     },
   });
 
@@ -236,6 +245,14 @@ export function TeamsPage() {
           ) : undefined
         }
       />
+
+      {rosterActionError && (
+        <ErrorState
+          title={rosterActionError.title}
+          message={rosterActionError.detail}
+          onRetry={() => setRosterActionError(null)}
+        />
+      )}
 
       {workloadWarning && (
         <div
