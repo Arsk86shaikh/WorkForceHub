@@ -1,0 +1,14 @@
+frontend/
+docs/
+.git/
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/.vs/
+**/.env
+**/appsettings.Development.json
+**/TestResults/
+*.user
+*.suo
+*.log

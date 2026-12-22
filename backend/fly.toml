@@ -1,0 +1,37 @@
+# Fly.io configuration for WorkForceHub ASP.NET Core API (.NET 10)
+# Run `fly launch --no-deploy` from the `backend/` folder to pick your unique app name and region.
+
+app = "workforcehub-api"
+primary_region = "bom"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  ASPNETCORE_ENVIRONMENT = "Production"
+  PORT = "8080"
+  Jwt__Issuer = "WorkForceHub"
+  Jwt__Audience = "WorkForceHub.Client"
+  Jwt__AccessTokenMinutes = "15"
+  Jwt__RefreshTokenDays = "7"
+  RateLimiting__AuthPermitPerMinute = "15"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/health"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
