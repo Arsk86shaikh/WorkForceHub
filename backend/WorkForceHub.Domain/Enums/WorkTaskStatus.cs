@@ -9,5 +9,6 @@ public enum WorkTaskStatus
     InProgress = 1,
     InReview = 2,
     Completed = 3,
-    Rejected = 4
+    Rejected = 4,
+    OnHold = 5
 }

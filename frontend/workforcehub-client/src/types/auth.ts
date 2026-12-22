@@ -61,6 +61,8 @@ export interface UserProfile {
   isActive: boolean;
   createdAtUtc: string;
   lastLoginAtUtc: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
 }
 
 export interface AuthSession {

@@ -768,10 +768,29 @@ public sealed class EmployeeService(
             .Select(g => new { EmployeeId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.EmployeeId, x => x.Count, cancellationToken);
 
+        var linkedUserIds = employees
+            .Where(e => e.UserId.HasValue)
+            .Select(e => e.UserId!.Value)
+            .Distinct()
+            .ToArray();
+
+        var rolesByUserId = linkedUserIds.Length == 0
+            ? new Dictionary<Guid, string?>()
+            : (await (from ur in dbContext.UserRoles.AsNoTracking()
+                      join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                      where linkedUserIds.Contains(ur.UserId)
+                      select new { ur.UserId, r.Name })
+                .ToListAsync(cancellationToken))
+                .GroupBy(x => x.UserId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)));
+
         return employees.Select(e => new EmployeeDto(
             e.Id,
             e.CompanyId,
             e.UserId,
+            e.UserId.HasValue && rolesByUserId.TryGetValue(e.UserId.Value, out var role) ? role : null,
             e.EmployeeCode,
             e.FullName,
             e.Email,

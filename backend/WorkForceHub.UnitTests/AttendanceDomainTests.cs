@@ -89,4 +89,55 @@ public sealed class AttendanceDomainTests
         Assert.Equal(180, record.NetWorkMinutes);
         Assert.Equal(AttendanceStatus.HalfDay, record.Status);
     }
+
+    [Fact]
+    public void ExtendedSession_OverTenHours_CapsNetWorkAtTenHoursAndOvertimeAtTwoHours()
+    {
+        var checkIn = new DateTimeOffset(2026, 12, 19, 9, 59, 18, TimeSpan.Zero);
+        var checkOut = checkIn.AddMinutes(2734); // 45h 34m elapsed
+        var record = AttendanceRecord.CheckIn(CompanyId, UserId, null, "CompanyAdmin", WorkDate, null, null, checkIn);
+
+        Assert.True(record.TryCheckOut(checkOut, null, out _));
+
+        Assert.Equal(2734, record.GrossMinutes);
+        Assert.Equal(600, record.NetWorkMinutes);
+        Assert.Equal(120, record.OvertimeMinutes);
+        Assert.Equal(AttendanceStatus.Completed, record.Status);
+        Assert.Contains("45h 34m", record.Notes);
+    }
+
+    [Fact]
+    public void TrySetExtraHours_EnforcesMaxTwoHoursAndCapsCombinedOvertime()
+    {
+        var checkIn = new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
+        var record = AttendanceRecord.CheckIn(CompanyId, UserId, null, "Worker", WorkDate, null, null, checkIn);
+
+        Assert.False(record.TrySetExtraHours(121, "Too much OT", checkIn, out var error));
+        Assert.Contains("2 hours", error);
+
+        Assert.True(record.TrySetExtraHours(90, "Urgent concrete pour", checkIn, out _));
+        Assert.Equal(90, record.ExtraHoursMinutes);
+        Assert.Equal(90, record.OvertimeMinutes);
+        Assert.Equal(90, record.CalculateEffectiveOvertimeMinutes(checkIn.AddHours(1)));
+
+        // Auto OT (60m from 9h net) + Extra OT (90m) is capped at 120m total.
+        Assert.True(record.TryCheckOut(checkIn.AddHours(9), null, out _));
+        Assert.Equal(540, record.NetWorkMinutes);
+        Assert.Equal(120, record.OvertimeMinutes);
+    }
+
+    [Fact]
+    public void OpenSession_OverTenHours_CapsLiveNetMinutesAndEffectiveOvertime()
+    {
+        var checkIn = new DateTimeOffset(2026, 12, 19, 9, 0, 0, TimeSpan.Zero);
+        var record = AttendanceRecord.CheckIn(CompanyId, UserId, null, "Supervisor", WorkDate, null, null, checkIn);
+
+        var now = checkIn.AddHours(45).AddMinutes(34);
+        var (liveGross, liveBreak, liveNet) = record.CalculateLiveMinutes(now);
+
+        Assert.Equal(2734, liveGross);
+        Assert.Equal(0, liveBreak);
+        Assert.Equal(600, liveNet);
+        Assert.Equal(120, record.CalculateEffectiveOvertimeMinutes(now));
+    }
 }

@@ -28,6 +28,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { APP_ROLES, ROLE_META, type AppRole } from '../../types/auth';
 import { parseApiError, type ParsedApiError } from '../../utils/errorParser';
+import { workforceApi } from '../employees/workforceApi';
 import { authApi } from './authApi';
 import { useAuth } from './useAuth';
 
@@ -35,6 +36,7 @@ const createUserSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(150),
   email: z.email('Enter a valid email address.'),
   role: z.enum(['CompanyAdmin', 'ProjectManager', 'Supervisor', 'Worker', 'Client']),
+  departmentId: z.string().optional().or(z.literal('')),
   password: z
     .string()
     .min(10, 'Password must be at least 10 characters.')
@@ -68,6 +70,7 @@ export function UserDirectoryPage() {
   const shouldAutoOpen = searchParams.get('register') === '1' || Boolean(initialRoleParam);
 
   const [page, setPage] = useState(1);
+  const [departmentFilter, setDepartmentFilter] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(shouldAutoOpen);
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<ParsedApiError | null>(null);
@@ -76,7 +79,12 @@ export function UserDirectoryPage() {
 
   const usersQuery = useQuery({
     queryKey: ['auth-users', page],
-    queryFn: () => authApi.listUsers(page, 15),
+    queryFn: () => authApi.listUsers(page, 50),
+  });
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', 'active'],
+    queryFn: () => workforceApi.listDepartments(false),
   });
 
   const form = useForm<CreateUserFormValues>({
@@ -85,21 +93,33 @@ export function UserDirectoryPage() {
       fullName: '',
       email: '',
       role: validInitialRole,
+      departmentId: '',
       password: '',
     },
   });
 
+  const selectedRole = form.watch('role');
+  const departments = departmentsQuery.data ?? [];
+
   const createMutation = useMutation({
-    mutationFn: authApi.createUser,
+    mutationFn: (values: CreateUserFormValues) =>
+      authApi.createUser({
+        fullName: values.fullName,
+        email: values.email,
+        password: values.password,
+        role: values.role,
+        departmentId: values.role === 'Client' ? null : values.departmentId || null,
+      }),
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['auth-users'] });
+      await queryClient.invalidateQueries({ queryKey: ['employees'] });
       await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       await queryClient.invalidateQueries({ queryKey: ['subscription-usage'] });
       const createdRole = (created.roles[0] ?? 'Worker') as AppRole;
       setSuccessMsg(
-        `Registered ${created.fullName} (${created.email}) as ${ROLE_META[createdRole].label}. They can now sign in with their email, password, and role.`,
+        `Registered ${created.fullName} (${created.email}) as ${ROLE_META[createdRole].label}${created.departmentName ? ` in ${created.departmentName}` : ''}. They can now sign in with their email, password, and role.`,
       );
-      form.reset({ fullName: '', email: '', role: 'ProjectManager', password: '' });
+      form.reset({ fullName: '', email: '', role: 'ProjectManager', departmentId: '', password: '' });
       setFormError(null);
       setDrawerOpen(false);
       if (searchParams.has('register') || searchParams.has('role')) {
@@ -108,6 +128,23 @@ export function UserDirectoryPage() {
     },
     onError: (err) => {
       setFormError(parseApiError(err, 'Could not create user.'));
+    },
+  });
+
+  const departmentMutation = useMutation({
+    mutationFn: ({ id, departmentId }: { id: string; departmentId: string | null }) =>
+      authApi.updateUserDepartment(id, departmentId),
+    onSuccess: async (updated) => {
+      setActionError(null);
+      setSuccessMsg(
+        `Updated department for ${updated.fullName}: ${updated.departmentName ?? 'Unassigned'}.`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ['auth-users'] });
+      await queryClient.invalidateQueries({ queryKey: ['employees'] });
+      await queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+    onError: (err) => {
+      setActionError(parseApiError(err, 'Could not update user department.'));
     },
   });
 
@@ -293,6 +330,32 @@ export function UserDirectoryPage() {
               </select>
             </div>
 
+            {selectedRole !== 'Client' && (
+              <div>
+                <label
+                  htmlFor="user-department"
+                  className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200"
+                >
+                  Department {selectedRole === 'CompanyAdmin' ? '(Optional)' : ''}
+                </label>
+                <select
+                  id="user-department"
+                  {...form.register('departmentId')}
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
+                >
+                  <option value="">Unassigned / Select department...</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.code})
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-[#64748B] dark:text-slate-400">
+                  Links this user automatically to their department workforce profile.
+                </p>
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="user-password"
@@ -350,19 +413,45 @@ export function UserDirectoryPage() {
         />
       ) : (
         <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3 dark:border-slate-800 dark:bg-slate-900/50">
+            <span className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
+              Filter by Department
+            </span>
+            <select
+              value={departmentFilter}
+              onChange={(e) => setDepartmentFilter(e.target.value)}
+              aria-label="Filter users by department"
+              className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#172B4D] outline-none focus:border-[#0D9488]"
+            >
+              <option value="">All Departments ({usersQuery.data.items.length})</option>
+              <option value="__unassigned__">Unassigned Department</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.code})
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#64748B] dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
                 <tr>
                   <th className="px-5 py-3">Member</th>
                   <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3">Department</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Last Sign-In</th>
                   <th className="px-4 py-3 text-right">Access</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] dark:divide-slate-800">
-                {usersQuery.data.items.map((account) => {
+                {usersQuery.data.items
+                  .filter((account) => {
+                    if (!departmentFilter) return true;
+                    if (departmentFilter === '__unassigned__') return !account.departmentId;
+                    return account.departmentId === departmentFilter;
+                  })
+                  .map((account) => {
                   const role = (account.roles[0] ?? 'Worker') as AppRole;
                   const meta = ROLE_META[role] ?? ROLE_META.Worker;
                   const isSelf = account.id === currentUser?.id;
@@ -383,6 +472,33 @@ export function UserDirectoryPage() {
                         >
                           {meta.label}
                         </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        {role === 'Client' ? (
+                          <span className="text-xs text-[#64748B] dark:text-slate-400">
+                            External Client
+                          </span>
+                        ) : (
+                          <select
+                            aria-label={`Department for ${account.fullName}`}
+                            value={account.departmentId ?? ''}
+                            disabled={departmentMutation.isPending}
+                            onChange={(e) =>
+                              departmentMutation.mutate({
+                                id: account.id,
+                                departmentId: e.target.value || null,
+                              })
+                            }
+                            className="rounded-md border border-[#E2E8F0] bg-white px-2.5 py-1 text-xs text-[#172B4D] outline-none focus:border-[#0D9488]"
+                          >
+                            <option value="">Unassigned</option>
+                            {departments.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         {account.isActive ? (

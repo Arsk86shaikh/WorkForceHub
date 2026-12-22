@@ -28,18 +28,20 @@ export function ExpensesPage() {
 
   const projects = projectsQuery.data?.items ?? [];
   const totalBudget = projects.reduce((sum, p) => sum + (p.budget ?? 0), 0);
-  const currency = companyQuery.data?.currency || 'USD';
+  const rawCurrency = (companyQuery.data?.currency || 'INR').trim().toUpperCase();
+  const currency = rawCurrency === 'IND' ? 'INR' : rawCurrency;
+  const locale = currency === 'INR' ? 'en-IN' : undefined;
 
   const formatMoney = (value: number | null) => {
     if (value == null) return '—';
     try {
-      return new Intl.NumberFormat(undefined, {
+      return new Intl.NumberFormat(locale, {
         style: 'currency',
         currency,
         maximumFractionDigits: 0,
       }).format(value);
     } catch {
-      return `${currency} ${value.toLocaleString()}`;
+      return `${currency} ${value.toLocaleString(locale)}`;
     }
   };
 

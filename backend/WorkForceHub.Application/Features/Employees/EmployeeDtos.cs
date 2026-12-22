@@ -7,6 +7,7 @@ public sealed record EmployeeDto(
     Guid Id,
     Guid CompanyId,
     Guid? UserId,
+    string? UserRole,
     string EmployeeCode,
     string FullName,
     string Email,

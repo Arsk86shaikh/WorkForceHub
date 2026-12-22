@@ -9,6 +9,7 @@ public sealed class AttendanceRecord
 {
     public const int DefaultScheduledWorkMinutes = 480; // 8 hours net work
     public const int DefaultLunchBreakAllowanceMinutes = 60; // 1 hour lunch break
+    public const int MaxOvertimeMinutes = 120; // 2 hours max overtime per shift
 
     private AttendanceRecord()
     {
@@ -19,6 +20,7 @@ public sealed class AttendanceRecord
     public Guid UserId { get; private set; }
     public Guid? EmployeeId { get; private set; }
     public string UserRole { get; private set; } = string.Empty;
+    public string ShiftName { get; private set; } = "General Shift";
     public DateOnly WorkDate { get; private set; }
     public string? SiteLocation { get; private set; }
     public DateTimeOffset CheckInAtUtc { get; private set; }
@@ -30,13 +32,16 @@ public sealed class AttendanceRecord
     public int TotalBreakMinutes { get; private set; }
     public int GrossMinutes { get; private set; }
     public int NetWorkMinutes { get; private set; }
+    public int ExtraHoursMinutes { get; private set; }
     public int OvertimeMinutes { get; private set; }
+    public string? OvertimeReason { get; private set; }
     public AttendanceStatus Status { get; private set; }
     public string? Notes { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
     public bool IsOpen => CheckOutAtUtc is null;
+    public int MaxNetWorkMinutes => ScheduledWorkMinutes + MaxOvertimeMinutes;
 
     public static AttendanceRecord CheckIn(
         Guid companyId,
@@ -48,7 +53,8 @@ public sealed class AttendanceRecord
         string? notes,
         DateTimeOffset utcNow,
         int scheduledWorkMinutes = DefaultScheduledWorkMinutes,
-        int lunchBreakAllowanceMinutes = DefaultLunchBreakAllowanceMinutes)
+        int lunchBreakAllowanceMinutes = DefaultLunchBreakAllowanceMinutes,
+        string? shiftName = null)
     {
         if (companyId == Guid.Empty)
         {
@@ -67,6 +73,7 @@ public sealed class AttendanceRecord
             UserId = userId,
             EmployeeId = employeeId,
             UserRole = string.IsNullOrWhiteSpace(userRole) ? "Worker" : userRole.Trim(),
+            ShiftName = string.IsNullOrWhiteSpace(shiftName) ? "General Shift" : shiftName.Trim(),
             WorkDate = workDate,
             SiteLocation = string.IsNullOrWhiteSpace(siteLocation) ? null : siteLocation.Trim(),
             CheckInAtUtc = utcNow,
@@ -75,6 +82,7 @@ public sealed class AttendanceRecord
             TotalBreakMinutes = 0,
             GrossMinutes = 0,
             NetWorkMinutes = 0,
+            ExtraHoursMinutes = 0,
             OvertimeMinutes = 0,
             Status = AttendanceStatus.CheckedIn,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
@@ -157,8 +165,11 @@ public sealed class AttendanceRecord
 
         CheckOutAtUtc = utcNow;
         GrossMinutes = Math.Max(0, (int)Math.Round((utcNow - CheckInAtUtc).TotalMinutes));
-        NetWorkMinutes = Math.Max(0, GrossMinutes - TotalBreakMinutes);
-        OvertimeMinutes = Math.Max(0, NetWorkMinutes - ScheduledWorkMinutes);
+        var rawNetMinutes = Math.Max(0, GrossMinutes - TotalBreakMinutes);
+        NetWorkMinutes = Math.Min(rawNetMinutes, MaxNetWorkMinutes);
+
+        var rawAutoOvertime = Math.Max(0, rawNetMinutes - ScheduledWorkMinutes);
+        OvertimeMinutes = Math.Min(MaxOvertimeMinutes, rawAutoOvertime + ExtraHoursMinutes);
 
         Status = NetWorkMinutes >= ScheduledWorkMinutes
             ? AttendanceStatus.Completed
@@ -168,9 +179,15 @@ public sealed class AttendanceRecord
 
         if (!string.IsNullOrWhiteSpace(notes))
         {
-            Notes = string.IsNullOrWhiteSpace(Notes)
-                ? notes.Trim()
-                : $"{Notes.Trim()} | {notes.Trim()}";
+            Notes = AppendNote(Notes, notes.Trim());
+        }
+
+        if (rawNetMinutes > MaxNetWorkMinutes)
+        {
+            var elapsedHours = rawNetMinutes / 60;
+            var elapsedMins = rawNetMinutes % 60;
+            var capNote = $"Auto-capped to {ScheduledWorkMinutes / 60}h shift + max {MaxOvertimeMinutes / 60}h OT (elapsed {elapsedHours}h {elapsedMins:D2}m)";
+            Notes = AppendNote(Notes, capNote);
         }
 
         UpdatedAtUtc = utcNow;
@@ -178,11 +195,40 @@ public sealed class AttendanceRecord
         return true;
     }
 
+    public bool TrySetExtraHours(int extraHoursMinutes, string? reason, DateTimeOffset utcNow, out string error)
+    {
+        if (extraHoursMinutes < 0 || extraHoursMinutes > MaxOvertimeMinutes)
+        {
+            error = $"Overtime hours must be between 0 and {MaxOvertimeMinutes / 60} hours ({MaxOvertimeMinutes} minutes).";
+            return false;
+        }
+
+        ExtraHoursMinutes = extraHoursMinutes;
+        OvertimeReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        var autoOvertime = IsOpen ? 0 : Math.Max(0, NetWorkMinutes - ScheduledWorkMinutes);
+        OvertimeMinutes = Math.Min(MaxOvertimeMinutes, autoOvertime + ExtraHoursMinutes);
+        UpdatedAtUtc = utcNow;
+        error = string.Empty;
+        return true;
+    }
+
+    public int CalculateEffectiveOvertimeMinutes(DateTimeOffset utcNow)
+    {
+        if (!IsOpen)
+        {
+            return Math.Min(MaxOvertimeMinutes, Math.Max(0, OvertimeMinutes));
+        }
+
+        var (_, _, liveNet) = CalculateLiveMinutes(utcNow);
+        var autoOvertime = Math.Max(0, liveNet - ScheduledWorkMinutes);
+        return Math.Min(MaxOvertimeMinutes, autoOvertime + ExtraHoursMinutes);
+    }
+
     public (int LiveGrossMinutes, int LiveBreakMinutes, int LiveNetMinutes) CalculateLiveMinutes(DateTimeOffset utcNow)
     {
         if (!IsOpen)
         {
-            return (GrossMinutes, TotalBreakMinutes, NetWorkMinutes);
+            return (GrossMinutes, TotalBreakMinutes, Math.Min(NetWorkMinutes, MaxNetWorkMinutes));
         }
 
         var liveGross = Math.Max(0, (int)Math.Floor((utcNow - CheckInAtUtc).TotalMinutes));
@@ -190,7 +236,16 @@ public sealed class AttendanceRecord
             ? Math.Max(0, (int)Math.Floor((utcNow - LunchBreakStartAtUtc.Value).TotalMinutes))
             : 0;
         var liveBreak = TotalBreakMinutes + activeBreak;
-        var liveNet = Math.Max(0, liveGross - liveBreak);
+        var rawNet = Math.Max(0, liveGross - liveBreak);
+        var liveNet = Math.Min(rawNet, MaxNetWorkMinutes);
         return (liveGross, liveBreak, liveNet);
+    }
+
+    private static string AppendNote(string? existing, string addition)
+    {
+        var combined = string.IsNullOrWhiteSpace(existing)
+            ? addition
+            : $"{existing.Trim()} | {addition}";
+        return combined.Length <= 500 ? combined : combined[..500];
     }
 }

@@ -35,6 +35,7 @@ export interface CreateUserPayload {
   email: string;
   password: string;
   role: AppRole;
+  departmentId?: string | null;
 }
 
 export interface ChangePasswordPayload {
@@ -107,6 +108,14 @@ export const authApi = {
     const { data } = await apiClient.patch<UserProfile>(
       `/v1/auth/users/${userId}/status`,
       { isActive },
+    );
+    return data;
+  },
+
+  async updateUserDepartment(userId: string, departmentId: string | null): Promise<UserProfile> {
+    const { data } = await apiClient.patch<UserProfile>(
+      `/v1/auth/users/${userId}/department`,
+      { departmentId },
     );
     return data;
   },

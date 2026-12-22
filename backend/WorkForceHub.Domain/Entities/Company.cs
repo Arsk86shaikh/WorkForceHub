@@ -13,7 +13,7 @@ public sealed class Company
     public string Name { get; private set; } = string.Empty;
     public string? RegistrationDetails { get; private set; }
     public string Timezone { get; private set; } = "Asia/Kolkata";
-    public string Currency { get; private set; } = "USD";
+    public string Currency { get; private set; } = "INR";
     public string? PrimaryLocation { get; private set; }
     public string? ContactEmail { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }

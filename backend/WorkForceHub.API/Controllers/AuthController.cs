@@ -255,6 +255,22 @@ public sealed class AuthController(
         return ToActionResult(result);
     }
 
+    [HttpPatch("users/{id:guid}/department")]
+    [Authorize(Roles = AppRoles.CompanyAdmin)]
+    [ProducesResponseType<UserProfileDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserProfileDto>> UpdateUserDepartment(
+        Guid id,
+        [FromBody] UpdateUserDepartmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await authService.UpdateUserDepartmentAsync(id, request, cancellationToken);
+        return ToActionResult(result);
+    }
+
     private bool IsDatabaseUnconfigured() =>
         !runtimeOptions.UseLocalFallback &&
         !DatabaseRuntimeOptions.IsPostgresConfigured(configuration.GetConnectionString("DefaultConnection"));

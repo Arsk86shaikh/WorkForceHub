@@ -52,6 +52,11 @@ public interface IAuthService
         UpdateUserStatusRequest request,
         CancellationToken cancellationToken);
 
+    Task<Result<UserProfileDto>> UpdateUserDepartmentAsync(
+        Guid targetUserId,
+        UpdateUserDepartmentRequest request,
+        CancellationToken cancellationToken);
+
     Task<Result> ChangePasswordAsync(
         Guid userId,
         ChangePasswordRequest request,

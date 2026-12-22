@@ -68,7 +68,7 @@ export function SettingsPage() {
       name: '',
       registrationDetails: '',
       timezone: 'Asia/Kolkata',
-      currency: 'USD',
+      currency: 'INR',
       primaryLocation: '',
       contactEmail: '',
     },

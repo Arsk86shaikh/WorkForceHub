@@ -134,6 +134,31 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
         return ToActionResult(result);
     }
 
+    [HttpPatch("{id:guid}/overtime")]
+    [ProducesResponseType<AttendanceRecordDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AttendanceRecordDto>> UpdateOvertime(
+        Guid id,
+        [FromBody] UpdateOvertimeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await attendanceService.UpdateOvertimeAsync(
+            id,
+            request,
+            userId.Value,
+            GetCurrentUserRoles(),
+            cancellationToken);
+        return ToActionResult(result);
+    }
+
     [HttpDelete("{id:guid}")]
     [Authorize(Roles = AppRoles.CompanyAdmin)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

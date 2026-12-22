@@ -74,6 +74,16 @@ public sealed class ProjectEndpointsTests
         });
         Assert.Equal(HttpStatusCode.BadRequest, badLink.StatusCode);
 
+        // Reject assigning a non-ProjectManager employee (Worker) as Project Manager
+        var nonPmResp = await client.PostAsJsonAsync("/api/v1/projects", new CreateProjectRequest
+        {
+            ProjectCode = "PRJ-BAD-PM",
+            Name = "Invalid PM Test",
+            ManagerEmployeeId = empWorkerA.Id,
+            Budget = 10000m
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, nonPmResp.StatusCode);
+
         // Admin creates Project A (PM Alpha + ClientOrg A) & Project B (PM Beta + ClientOrg B)
         var projectA = await CreateProjectAsync(client, "PRJ-A", "Substation Grid A", clientOrgA.Id, empPmA.Id, 250000m);
         var projectB = await CreateProjectAsync(client, "PRJ-B", "Harbor Crane B", clientOrgB.Id, empPmB.Id, 480000m);
@@ -94,12 +104,13 @@ public sealed class ProjectEndpointsTests
         Assert.Equal(HttpStatusCode.Created, milestoneResp.StatusCode);
         var milestone = (await milestoneResp.Content.ReadFromJsonAsync<MilestoneDto>(JsonOptions))!;
 
-        // PM Alpha sees ONLY Project A, can manage Project A, gets 403 on Project B
+        // PM Alpha sees ONLY Project A with hidden budget, can manage Project A, gets 403 on Project B
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pmA.AccessToken);
         var pmAList = await client.GetFromJsonAsync<PagedResult<ProjectSummaryDto>>("/api/v1/projects", JsonOptions);
         Assert.NotNull(pmAList);
         Assert.Single(pmAList.Items);
         Assert.Equal("PRJ-A", pmAList.Items[0].ProjectCode);
+        Assert.Null(pmAList.Items[0].Budget);
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/projects/{projectA.Summary.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/projects/{projectB.Summary.Id}")).StatusCode);
@@ -107,11 +118,12 @@ public sealed class ProjectEndpointsTests
             $"/api/v1/projects/{projectB.Summary.Id}/status",
             new TransitionProjectStatusRequest { Status = ProjectStatus.Active })).StatusCode);
 
-        // Assigned Worker sees Project A only and cannot mutate project members/milestones
+        // Assigned Worker sees Project A only with hidden budget and cannot mutate project members/milestones
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", workerAssigned.AccessToken);
         var workerAList = await client.GetFromJsonAsync<PagedResult<ProjectSummaryDto>>("/api/v1/projects", JsonOptions);
         Assert.NotNull(workerAList);
         Assert.Single(workerAList.Items);
+        Assert.Null(workerAList.Items[0].Budget);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/projects/{projectA.Summary.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/projects/{projectB.Summary.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(
@@ -125,13 +137,13 @@ public sealed class ProjectEndpointsTests
         Assert.Empty(workerBList.Items);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/projects/{projectA.Summary.Id}")).StatusCode);
 
-        // Client A sees Project A with masked budget/members, 403 on Project B, and can approve Project A milestone
+        // Client A sees Project A with visible budget and masked internal members, 403 on Project B, and can approve Project A milestone
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", clientUserA.AccessToken);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/clients")).StatusCode);
         var clientAList = await client.GetFromJsonAsync<PagedResult<ProjectSummaryDto>>("/api/v1/projects", JsonOptions);
         Assert.NotNull(clientAList);
         Assert.Single(clientAList.Items);
-        Assert.Null(clientAList.Items[0].Budget);
+        Assert.Equal(250000m, clientAList.Items[0].Budget);
 
         var clientADetail = await client.GetFromJsonAsync<ProjectDetailDto>($"/api/v1/projects/{projectA.Summary.Id}", JsonOptions);
         Assert.NotNull(clientADetail);

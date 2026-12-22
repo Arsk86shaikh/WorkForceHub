@@ -7,9 +7,11 @@ import {
   LogOut,
   MapPin,
   Play,
+  PlusCircle,
   Search,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { Badge, type BadgeVariant } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -17,7 +19,11 @@ import { Card, CardHeader } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { StatCard } from '../../components/ui/StatCard';
 import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../../components/ui/StateViews';
-import type { AttendanceRecord, AttendanceStatus } from '../../types/attendance';
+import {
+  MAX_OVERTIME_MINUTES,
+  type AttendanceRecord,
+  type AttendanceStatus,
+} from '../../types/attendance';
 import { ROLE_META, type AppRole } from '../../types/auth';
 import { parseApiError, type ParsedApiError } from '../../utils/errorParser';
 import { useAuth } from '../auth/useAuth';
@@ -44,11 +50,19 @@ function formatTime(iso: string | null): string {
 }
 
 function computeLiveMinutes(record: AttendanceRecord, nowMs: number) {
+  const maxNet = record.scheduledWorkMinutes + MAX_OVERTIME_MINUTES;
   if (record.checkOutAtUtc) {
+    const rawNet = Math.max(0, record.grossMinutes - record.totalBreakMinutes);
+    const net = Math.min(record.netWorkMinutes, maxNet);
+    const overtime = Math.min(MAX_OVERTIME_MINUTES, Math.max(0, record.overtimeMinutes));
+    const isCapped = rawNet > maxNet;
     return {
       gross: record.grossMinutes,
       breakMins: record.totalBreakMinutes,
-      net: record.netWorkMinutes,
+      rawNet,
+      net,
+      overtime,
+      isCapped,
     };
   }
 
@@ -59,8 +73,12 @@ function computeLiveMinutes(record: AttendanceRecord, nowMs: number) {
       ? Math.max(0, Math.floor((nowMs - new Date(record.lunchBreakStartAtUtc).getTime()) / 60_000))
       : 0;
   const breakMins = record.totalBreakMinutes + openBreak;
-  const net = Math.max(0, gross - breakMins);
-  return { gross, breakMins, net };
+  const rawNet = Math.max(0, gross - breakMins);
+  const net = Math.min(rawNet, maxNet);
+  const autoOvertime = Math.max(0, net - record.scheduledWorkMinutes);
+  const overtime = Math.min(MAX_OVERTIME_MINUTES, autoOvertime + (record.extraHoursMinutes ?? 0));
+  const isCapped = rawNet > maxNet;
+  return { gross, breakMins, rawNet, net, overtime, isCapped };
 }
 
 export function AttendancePage() {
@@ -86,6 +104,9 @@ export function AttendancePage() {
 
   const [actionError, setActionError] = useState<ParsedApiError | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [editingOvertimeRecord, setEditingOvertimeRecord] = useState<AttendanceRecord | null>(null);
+  const [overtimeMinutesInput, setOvertimeMinutesInput] = useState<number>(60);
+  const [overtimeReasonInput, setOvertimeReasonInput] = useState('');
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -173,6 +194,20 @@ export function AttendancePage() {
     onError: (err) => setActionError(parseApiError(err, 'Could not check out.')),
   });
 
+  const updateOvertimeMutation = useMutation({
+    mutationFn: ({ id, extraHoursMinutes, reason }: { id: string; extraHoursMinutes: number; reason?: string | null }) =>
+      attendanceApi.updateOvertime(id, { extraHoursMinutes, reason }),
+    onSuccess: async (rec) => {
+      setActionError(null);
+      setEditingOvertimeRecord(null);
+      setBanner(
+        `Overtime updated for ${rec.employeeName}: ${formatDuration(rec.overtimeMinutes)} OT (max ${MAX_OVERTIME_MINUTES / 60}h 00m per shift).`,
+      );
+      await refreshAttendance();
+    },
+    onError: (err) => setActionError(parseApiError(err, 'Could not update overtime.')),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: attendanceApi.delete,
     onSuccess: async () => {
@@ -213,7 +248,7 @@ export function AttendancePage() {
         }
         actions={
           <Badge variant="teal" dot>
-            8h Shift · 1h Lunch Break
+            8h Shift · Max 2h OT · 1h Lunch
           </Badge>
         }
       />
@@ -242,7 +277,7 @@ export function AttendancePage() {
               {activeSession
                 ? `Checked in at ${formatTime(activeSession.checkInAtUtc)} · Site: ${activeSession.siteLocation || 'Default Worksite'
                 }`
-                : 'Standard policy: 8h 00m net working hours + 1h 00m lunch break (9h total span).'}
+                : 'Standard policy: 8h 00m net working hours + 1h 00m lunch break (max 2h 00m overtime).'}
             </p>
           </div>
 
@@ -278,14 +313,23 @@ export function AttendancePage() {
                   style={{ width: `${Math.max(liveStats.net > 0 ? 3 : 0, workProgressPct)}%` }}
                 />
               </div>
-              <div className="mt-1.5 flex justify-between text-[11px] text-[#64748B] dark:text-slate-400">
-                <span>Gross elapsed: {formatDuration(liveStats.gross)}</span>
+              <div className="mt-1.5 flex flex-wrap justify-between gap-1 text-[11px] text-[#64748B] dark:text-slate-400">
                 <span>
+                  {liveStats.isCapped
+                    ? `Raw elapsed: ${formatDuration(liveStats.rawNet)} (capped at ${formatDuration(scheduledMins + MAX_OVERTIME_MINUTES)})`
+                    : `Gross elapsed: ${formatDuration(liveStats.gross)}`}
+                </span>
+                <span className={liveStats.isCapped ? 'font-semibold text-amber-600 dark:text-amber-300' : ''}>
                   {liveStats.net >= scheduledMins
-                    ? `Overtime: ${formatDuration(liveStats.net - scheduledMins)}`
+                    ? `Overtime: ${formatDuration(liveStats.overtime)}${liveStats.overtime >= MAX_OVERTIME_MINUTES ? ' (max)' : ''}`
                     : `${workProgressPct}% complete`}
                 </span>
               </div>
+              {liveStats.isCapped && (
+                <div className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                  Shift exceeded 10h ({scheduledMins / 60}h + max {MAX_OVERTIME_MINUTES / 60}h OT). Please check out if your shift ended.
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl border border-[#E2E8F0] bg-[#F6F8FB] p-4 dark:border-slate-800 dark:bg-slate-900/60">
@@ -574,7 +618,7 @@ export function AttendancePage() {
                 <th className="px-4 py-3">Check Out</th>
                 <th className="px-4 py-3">Net Work (8h)</th>
                 <th className="px-4 py-3">Status</th>
-                {isAdmin && <th className="px-4 py-3 text-right">Action</th>}
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
               <tbody className="divide-y divide-[#E2E8F0] dark:divide-slate-800">
@@ -643,9 +687,19 @@ export function AttendancePage() {
                         <div className="font-bold text-[#0F172A] dark:text-white">
                           {formatDuration(mins.net)}
                         </div>
-                        {rec.overtimeMinutes > 0 && (
+                        {mins.overtime > 0 && (
                           <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
-                            +{formatDuration(rec.overtimeMinutes)} OT
+                            +{formatDuration(mins.overtime)} OT{mins.overtime >= MAX_OVERTIME_MINUTES ? ' (max)' : ''}
+                          </div>
+                        )}
+                        {mins.isCapped && (
+                          <div className="text-[10px] font-medium text-amber-600 dark:text-amber-300">
+                            Capped · elapsed {formatDuration(mins.rawNet)}
+                          </div>
+                        )}
+                        {rec.overtimeReason && (
+                          <div className="text-[10px] text-[#64748B] dark:text-slate-400">
+                            OT note: {rec.overtimeReason}
                           </div>
                         )}
                       </td>
@@ -654,19 +708,37 @@ export function AttendancePage() {
                           {statusMeta.label}
                         </Badge>
                       </td>
-                      {isAdmin && (
-                        <td className="px-4 py-3.5 text-right">
+                      <td className="px-4 py-3.5 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <Button
-                            variant="danger"
+                            variant="secondary"
                             size="sm"
-                            disabled={deleteMutation.isPending}
-                            onClick={() => deleteMutation.mutate(rec.id)}
-                            aria-label="Delete attendance record"
+                            disabled={updateOvertimeMutation.isPending}
+                            onClick={() => {
+                              setEditingOvertimeRecord(rec);
+                              setOvertimeMinutesInput(
+                                Math.min(MAX_OVERTIME_MINUTES, Math.max(0, rec.extraHoursMinutes ?? 0)),
+                              );
+                              setOvertimeReasonInput(rec.overtimeReason ?? '');
+                            }}
+                            title="Log or update required overtime (max 2h)"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <PlusCircle className="h-3.5 w-3.5" />
+                            OT
                           </Button>
-                        </td>
-                      )}
+                          {isAdmin && (
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              disabled={deleteMutation.isPending}
+                              onClick={() => deleteMutation.mutate(rec.id)}
+                              aria-label="Delete attendance record"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
@@ -701,6 +773,104 @@ export function AttendancePage() {
             </div>
           )}
         </Card>
+      )}
+
+      {editingOvertimeRecord && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ot-modal-title"
+        >
+          <Card className="w-full max-w-md overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5 dark:border-slate-800">
+              <div>
+                <h3
+                  id="ot-modal-title"
+                  className="text-sm font-bold text-[#0F172A] dark:text-white"
+                >
+                  Required Overtime (Max {MAX_OVERTIME_MINUTES / 60}h)
+                </h3>
+                <p className="text-xs text-[#64748B] dark:text-slate-400">
+                  {editingOvertimeRecord.employeeName} · {editingOvertimeRecord.workDate}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingOvertimeRecord(null)}
+                className="cursor-pointer rounded-md p-1 text-[#64748B] hover:bg-[#F1F5F9] dark:hover:bg-slate-800"
+                aria-label="Close overtime dialog"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div>
+                <label
+                  htmlFor="ot-duration"
+                  className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200"
+                >
+                  Extra Overtime Hours (capped at 2h 00m total per shift)
+                </label>
+                <select
+                  id="ot-duration"
+                  value={overtimeMinutesInput}
+                  onChange={(e) => setOvertimeMinutesInput(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm outline-none focus:border-[#0D9488]"
+                >
+                  <option value={0}>0h 00m (No extra OT)</option>
+                  <option value={30}>0h 30m (30 min)</option>
+                  <option value={60}>1h 00m (60 min)</option>
+                  <option value={90}>1h 30m (90 min)</option>
+                  <option value={120}>2h 00m (120 min — Max)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="ot-reason"
+                  className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200"
+                >
+                  Reason / Task (Optional)
+                </label>
+                <input
+                  id="ot-reason"
+                  type="text"
+                  maxLength={300}
+                  value={overtimeReasonInput}
+                  onChange={(e) => setOvertimeReasonInput(e.target.value)}
+                  placeholder="e.g. Concrete pour completion, urgent handover..."
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm outline-none focus:border-[#0D9488]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setEditingOvertimeRecord(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={updateOvertimeMutation.isPending}
+                  onClick={() =>
+                    updateOvertimeMutation.mutate({
+                      id: editingOvertimeRecord.id,
+                      extraHoursMinutes: overtimeMinutesInput,
+                      reason: overtimeReasonInput.trim() || null,
+                    })
+                  }
+                >
+                  {updateOvertimeMutation.isPending ? 'Saving...' : 'Save Overtime'}
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
       )}
       </div>
       );

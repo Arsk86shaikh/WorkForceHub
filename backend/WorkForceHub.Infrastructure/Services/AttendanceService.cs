@@ -61,12 +61,13 @@ public sealed class AttendanceService(
 
         var myMonthlyDays = myMonthRows.Select(a => a.WorkDate).Distinct().Count();
         var myMonthlyNetMinutes = myMonthRows.Sum(a => a.CalculateLiveMinutes(utcNow).LiveNetMinutes);
-        var myMonthlyOvertimeMinutes = myMonthRows.Sum(a => a.OvertimeMinutes);
+        var myMonthlyOvertimeMinutes = myMonthRows.Sum(a => a.CalculateEffectiveOvertimeMinutes(utcNow));
 
         return new AttendanceSummaryDto(
             today,
             AttendanceRecord.DefaultScheduledWorkMinutes,
             AttendanceRecord.DefaultLunchBreakAllowanceMinutes,
+            AttendanceRecord.MaxOvertimeMinutes,
             presentToday,
             onBreakToday,
             completedToday,
@@ -189,7 +190,10 @@ public sealed class AttendanceService(
             workDate,
             request.SiteLocation ?? employee?.WorkLocation,
             request.Notes,
-            utcNow);
+            utcNow,
+            request.ScheduledWorkMinutes ?? AttendanceRecord.DefaultScheduledWorkMinutes,
+            request.LunchBreakAllowanceMinutes ?? AttendanceRecord.DefaultLunchBreakAllowanceMinutes,
+            request.ShiftName);
 
         dbContext.Attendance.Add(record);
 
@@ -283,6 +287,45 @@ public sealed class AttendanceService(
         logger.LogInformation(
             "User {UserId} checked out of shift {AttendanceId} (Net={Net}m, Break={Break}m, OT={OT}m)",
             currentUserId, record.Id, record.NetWorkMinutes, record.TotalBreakMinutes, record.OvertimeMinutes);
+
+        var dtos = await MapRecordsAsync([record], cancellationToken);
+        return Result<AttendanceRecordDto>.Success(dtos[0]);
+    }
+
+    public async Task<Result<AttendanceRecordDto>> UpdateOvertimeAsync(
+        Guid id,
+        UpdateOvertimeRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken)
+    {
+        var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
+        var record = await dbContext.Attendance
+            .SingleOrDefaultAsync(a => a.Id == id && a.CompanyId == company.Id, cancellationToken);
+
+        if (record is null)
+        {
+            return Result<AttendanceRecordDto>.NotFound("Attendance record not found.");
+        }
+
+        if (record.UserId != currentUserId)
+        {
+            var visibleUserIds = await ResolveVisibleUserIdsAsync(company.Id, currentUserId, roles, cancellationToken);
+            if (visibleUserIds is not null && !visibleUserIds.Contains(record.UserId))
+            {
+                return Result<AttendanceRecordDto>.Forbidden("You do not have permission to update overtime for this record.");
+            }
+        }
+
+        if (!record.TrySetExtraHours(request.ExtraHoursMinutes, request.Reason, DateTimeOffset.UtcNow, out var error))
+        {
+            return Result<AttendanceRecordDto>.Validation(error);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        logger.LogInformation(
+            "User {ActorId} updated overtime on attendance {AttendanceId} to extra={Extra}m totalOT={Total}m",
+            currentUserId, id, record.ExtraHoursMinutes, record.OvertimeMinutes);
 
         var dtos = await MapRecordsAsync([record], cancellationToken);
         return Result<AttendanceRecordDto>.Success(dtos[0]);
@@ -478,6 +521,7 @@ public sealed class AttendanceService(
                 : null;
 
             var (liveGross, liveBreak, liveNet) = r.CalculateLiveMinutes(utcNow);
+            var effectiveOvertime = r.CalculateEffectiveOvertimeMinutes(utcNow);
             var isBreakExceeded = liveBreak > r.LunchBreakAllowanceMinutes;
 
             return new AttendanceRecordDto(
@@ -488,6 +532,7 @@ public sealed class AttendanceService(
                 empName,
                 emp?.EmployeeCode,
                 r.UserRole,
+                r.ShiftName,
                 deptName,
                 r.WorkDate,
                 r.SiteLocation,
@@ -500,7 +545,9 @@ public sealed class AttendanceService(
                 liveBreak,
                 liveGross,
                 liveNet,
-                r.OvertimeMinutes,
+                r.ExtraHoursMinutes,
+                effectiveOvertime,
+                r.OvertimeReason,
                 isBreakExceeded,
                 r.Status,
                 r.Notes,

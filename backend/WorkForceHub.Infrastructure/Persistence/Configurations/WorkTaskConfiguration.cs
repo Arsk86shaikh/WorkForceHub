@@ -41,6 +41,16 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
         builder.Property(t => t.RejectionReason)
             .HasMaxLength(500);
 
+        builder.Property(t => t.HoldReason)
+            .HasMaxLength(500);
+
+        builder.Property(t => t.IsVerified)
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(t => t.VerificationNote)
+            .HasMaxLength(500);
+
         builder.Property(t => t.CreatedAtUtc)
             .IsRequired();
 
@@ -49,6 +59,7 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
 
         builder.HasIndex(t => t.CompanyId);
         builder.HasIndex(t => t.ProjectId);
+        builder.HasIndex(t => t.WorkListId);
         builder.HasIndex(t => t.AssignedToEmployeeId);
         builder.HasIndex(t => new { t.CompanyId, t.Status });
         builder.HasIndex(t => new { t.ProjectId, t.Status });
@@ -63,6 +74,11 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
             .WithMany()
             .HasForeignKey(t => t.ProjectId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<WorkList>()
+            .WithMany()
+            .HasForeignKey(t => t.WorkListId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         builder.HasOne<Employee>()
             .WithMany()

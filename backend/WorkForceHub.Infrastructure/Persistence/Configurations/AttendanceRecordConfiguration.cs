@@ -23,6 +23,11 @@ public sealed class AttendanceRecordConfiguration : IEntityTypeConfiguration<Att
             .HasMaxLength(40)
             .IsRequired();
 
+        builder.Property(a => a.ShiftName)
+            .HasMaxLength(60)
+            .HasDefaultValue("General Shift")
+            .IsRequired();
+
         builder.Property(a => a.WorkDate)
             .IsRequired();
 
@@ -52,9 +57,16 @@ public sealed class AttendanceRecordConfiguration : IEntityTypeConfiguration<Att
             .HasDefaultValue(0)
             .IsRequired();
 
+        builder.Property(a => a.ExtraHoursMinutes)
+            .HasDefaultValue(0)
+            .IsRequired();
+
         builder.Property(a => a.OvertimeMinutes)
             .HasDefaultValue(0)
             .IsRequired();
+
+        builder.Property(a => a.OvertimeReason)
+            .HasMaxLength(300);
 
         builder.Property(a => a.Status)
             .HasConversion<string>()

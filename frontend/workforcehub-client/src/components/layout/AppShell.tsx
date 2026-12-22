@@ -110,7 +110,7 @@ const SIDEBAR_ITEMS: NavItem[] = [
     labelKey: 'nav.expenses',
     to: '/expenses',
     icon: Receipt,
-    roles: ['CompanyAdmin', 'ProjectManager'],
+    roles: ['CompanyAdmin', 'Client'],
   },
   {
     labelKey: 'nav.reports',

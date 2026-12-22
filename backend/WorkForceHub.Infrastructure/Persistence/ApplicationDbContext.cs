@@ -26,6 +26,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
     public DbSet<Milestone> Milestones => Set<Milestone>();
+    public DbSet<WorkList> WorkLists => Set<WorkList>();
     public DbSet<WorkTask> Tasks => Set<WorkTask>();
     public DbSet<AttendanceRecord> Attendance => Set<AttendanceRecord>();
 

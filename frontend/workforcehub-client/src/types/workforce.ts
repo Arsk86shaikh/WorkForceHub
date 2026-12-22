@@ -34,6 +34,7 @@ export interface Employee {
   id: string;
   companyId: string;
   userId: string | null;
+  userRole: string | null;
   employeeCode: string;
   fullName: string;
   email: string;

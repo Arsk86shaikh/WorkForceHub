@@ -53,6 +53,8 @@ export interface ProjectSummary {
   location: string | null;
   clientId: string | null;
   clientName: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
   managerEmployeeId: string | null;
   managerName: string | null;
   startDate: string | null;
@@ -65,6 +67,8 @@ export interface ProjectSummary {
   activeMemberCount: number;
   milestoneCount: number;
   completedMilestoneCount: number;
+  taskCount?: number;
+  completedTaskCount?: number;
   updatedAtUtc: string;
 }
 

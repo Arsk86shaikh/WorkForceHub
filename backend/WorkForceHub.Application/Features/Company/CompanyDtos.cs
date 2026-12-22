@@ -27,7 +27,7 @@ public sealed record UpdateCompanyProfileRequest
 
     [Required]
     [StringLength(10, MinimumLength = 3)]
-    public string Currency { get; init; } = "USD";
+    public string Currency { get; init; } = "INR";
 
     [StringLength(150)]
     public string? PrimaryLocation { get; init; }

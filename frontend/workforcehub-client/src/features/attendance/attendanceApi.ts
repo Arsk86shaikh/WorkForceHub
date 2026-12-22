@@ -6,6 +6,7 @@ import type {
   AttendanceSummary,
   CheckInPayload,
   CheckOutPayload,
+  UpdateOvertimePayload,
 } from '../../types/attendance';
 
 export const attendanceApi = {
@@ -46,6 +47,14 @@ export const attendanceApi = {
 
   async checkOut(payload: CheckOutPayload = {}): Promise<AttendanceRecord> {
     const { data } = await apiClient.post<AttendanceRecord>('/v1/attendance/check-out', payload);
+    return data;
+  },
+
+  async updateOvertime(id: string, payload: UpdateOvertimePayload): Promise<AttendanceRecord> {
+    const { data } = await apiClient.patch<AttendanceRecord>(
+      `/v1/attendance/${id}/overtime`,
+      payload,
+    );
     return data;
   },
 

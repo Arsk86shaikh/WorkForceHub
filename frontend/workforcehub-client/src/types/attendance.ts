@@ -1,3 +1,5 @@
+export const MAX_OVERTIME_MINUTES = 120; // 2 hours max overtime per shift
+
 export type AttendanceStatus =
   | 'CheckedIn'
   | 'OnBreak'
@@ -13,6 +15,7 @@ export interface AttendanceRecord {
   employeeName: string;
   employeeCode: string | null;
   userRole: string;
+  shiftName: string;
   departmentName: string | null;
   workDate: string;
   siteLocation: string | null;
@@ -25,7 +28,9 @@ export interface AttendanceRecord {
   totalBreakMinutes: number;
   grossMinutes: number;
   netWorkMinutes: number;
+  extraHoursMinutes: number;
   overtimeMinutes: number;
+  overtimeReason: string | null;
   isBreakExceeded: boolean;
   status: AttendanceStatus;
   notes: string | null;
@@ -37,6 +42,7 @@ export interface AttendanceSummary {
   todayDate: string;
   scheduledWorkMinutes: number;
   lunchBreakAllowanceMinutes: number;
+  maxOvertimeMinutes: number;
   presentTodayCount: number;
   onBreakTodayCount: number;
   completedTodayCount: number;
@@ -56,10 +62,18 @@ export interface AttendanceQuery {
 }
 
 export interface CheckInPayload {
+  shiftName?: string | null;
+  scheduledWorkMinutes?: number | null;
+  lunchBreakAllowanceMinutes?: number | null;
   siteLocation?: string | null;
   notes?: string | null;
 }
 
 export interface CheckOutPayload {
   notes?: string | null;
+}
+
+export interface UpdateOvertimePayload {
+  extraHoursMinutes: number;
+  reason?: string | null;
 }

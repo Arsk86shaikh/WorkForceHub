@@ -109,7 +109,7 @@ export function App() {
           </Route>
 
           <Route
-            element={<ProtectedRoute requiredRoles={['CompanyAdmin', 'ProjectManager']} />}
+            element={<ProtectedRoute requiredRoles={['CompanyAdmin', 'Client']} />}
           >
             <Route path="/expenses" element={<ExpensesPage />} />
           </Route>

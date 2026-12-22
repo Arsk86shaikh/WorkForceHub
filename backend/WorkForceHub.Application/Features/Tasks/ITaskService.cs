@@ -39,7 +39,40 @@ public interface ITaskService
         IReadOnlyList<string> roles,
         CancellationToken cancellationToken);
 
+    Task<Result<TaskSummaryDto>> VerifyAsync(
+        Guid id,
+        VerifyTaskRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken);
+
     Task<Result> DeleteAsync(
+        Guid id,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<WorkListDto>> ListWorkListsAsync(
+        Guid? projectId,
+        Guid? departmentId,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken);
+
+    Task<Result<WorkListDto>> CreateWorkListAsync(
+        CreateWorkListRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken);
+
+    Task<Result<WorkListDto>> UpdateWorkListAsync(
+        Guid id,
+        UpdateWorkListRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken);
+
+    Task<Result> DeleteWorkListAsync(
         Guid id,
         Guid currentUserId,
         IReadOnlyList<string> roles,

@@ -86,11 +86,18 @@ public sealed record CreateUserRequest
     [Required]
     [StringLength(50)]
     public string Role { get; init; } = string.Empty;
+
+    public Guid? DepartmentId { get; init; }
 }
 
 public sealed record UpdateUserStatusRequest
 {
     public bool IsActive { get; init; }
+}
+
+public sealed record UpdateUserDepartmentRequest
+{
+    public Guid? DepartmentId { get; init; }
 }
 
 public sealed record ChangePasswordRequest
@@ -110,7 +117,9 @@ public sealed record UserProfileDto(
     IReadOnlyList<string> Roles,
     bool IsActive,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? LastLoginAtUtc);
+    DateTimeOffset? LastLoginAtUtc,
+    Guid? DepartmentId = null,
+    string? DepartmentName = null);
 
 public sealed record RegisterResultDto(
     UserProfileDto User,

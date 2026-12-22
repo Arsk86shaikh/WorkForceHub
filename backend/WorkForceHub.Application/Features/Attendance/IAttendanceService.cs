@@ -41,6 +41,13 @@ public interface IAttendanceService
         Guid currentUserId,
         CancellationToken cancellationToken);
 
+    Task<Result<AttendanceRecordDto>> UpdateOvertimeAsync(
+        Guid id,
+        UpdateOvertimeRequest request,
+        Guid currentUserId,
+        IReadOnlyList<string> roles,
+        CancellationToken cancellationToken);
+
     Task<Result> DeleteAsync(
         Guid id,
         Guid currentUserId,

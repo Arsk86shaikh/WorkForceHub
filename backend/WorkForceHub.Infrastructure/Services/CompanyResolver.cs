@@ -26,7 +26,7 @@ internal static class CompanyResolver
             name: "WorkForceHub Operations",
             registrationDetails: "REG-WFH-2026",
             timezone: "Asia/Kolkata",
-            currency: "USD",
+            currency: "INR",
             primaryLocation: "Central Operations HQ",
             contactEmail: "operations@workforcehub.local",
             utcNow: DateTimeOffset.UtcNow);

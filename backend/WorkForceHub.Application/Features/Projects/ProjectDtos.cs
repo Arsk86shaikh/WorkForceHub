@@ -12,6 +12,8 @@ public sealed record ProjectSummaryDto(
     string? Location,
     Guid? ClientId,
     string? ClientName,
+    Guid? DepartmentId,
+    string? DepartmentName,
     Guid? ManagerEmployeeId,
     string? ManagerName,
     DateOnly? StartDate,
@@ -24,7 +26,9 @@ public sealed record ProjectSummaryDto(
     int ActiveMemberCount,
     int MilestoneCount,
     int CompletedMilestoneCount,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    int TaskCount = 0,
+    int CompletedTaskCount = 0);
 
 public sealed record ProjectMemberDto(
     Guid Id,
@@ -63,6 +67,7 @@ public sealed record ProjectQueryParams(
     ProjectStatus? Status = null,
     PriorityLevel? Priority = null,
     Guid? ClientId = null,
+    Guid? DepartmentId = null,
     string? SortBy = "updatedAtUtc",
     string? SortDir = "desc");
 
@@ -83,6 +88,7 @@ public sealed record CreateProjectRequest
     public string? Location { get; init; }
 
     public Guid? ClientId { get; init; }
+    public Guid? DepartmentId { get; init; }
     public Guid? ManagerEmployeeId { get; init; }
     public DateOnly? StartDate { get; init; }
     public DateOnly? EndDate { get; init; }
@@ -109,6 +115,7 @@ public sealed record UpdateProjectRequest
     public string? Location { get; init; }
 
     public Guid? ClientId { get; init; }
+    public Guid? DepartmentId { get; init; }
     public Guid? ManagerEmployeeId { get; init; }
     public DateOnly? StartDate { get; init; }
     public DateOnly? EndDate { get; init; }

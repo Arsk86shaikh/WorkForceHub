@@ -364,7 +364,9 @@ public sealed class AuthService(
         }
 
         var roles = await GetUserRolesAsync(user.Id, cancellationToken);
-        return Result<UserProfileDto>.Success(ToProfileDto(user, roles));
+        var deptInfo = await ResolveUserDepartmentMapAsync([user.Id], cancellationToken);
+        deptInfo.TryGetValue(user.Id, out var dept);
+        return Result<UserProfileDto>.Success(ToProfileDto(user, roles, dept?.Id, dept?.Name));
     }
 
     public async Task<Result<UserProfileDto>> CreateUserAsync(
@@ -379,6 +381,26 @@ public sealed class AuthService(
                 {
                     ["role"] = [$"Unsupported role '{request.Role}'."]
                 });
+        }
+
+        if (request.DepartmentId.HasValue && string.Equals(request.Role, AppRoles.Client, StringComparison.Ordinal))
+        {
+            return Result<UserProfileDto>.Validation("Client accounts cannot be assigned to an internal department.");
+        }
+
+        Department? department = null;
+        Company? company = null;
+        if (request.DepartmentId.HasValue)
+        {
+            company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
+            department = await dbContext.Departments
+                .AsNoTracking()
+                .SingleOrDefaultAsync(d => d.Id == request.DepartmentId.Value && d.CompanyId == company.Id && d.IsActive, cancellationToken);
+
+            if (department is null)
+            {
+                return Result<UserProfileDto>.Validation("Selected department does not exist or is inactive.");
+            }
         }
 
         var email = NormalizeEmail(request.Email);
@@ -419,8 +441,31 @@ public sealed class AuthService(
                 ToValidationDictionary(roleResult.Errors));
         }
 
-        logger.LogInformation("Admin created UserId {UserId} with role {Role}.", user.Id, request.Role);
-        return Result<UserProfileDto>.Success(ToProfileDto(user, [request.Role]));
+        // Automatically create and link the internal Employee profile when a Department is chosen.
+        if (department is not null && company is not null)
+        {
+            var code = await GenerateUniqueEmployeeCodeAsync(company.Id, request.Role, cancellationToken);
+            var designation = DefaultDesignationForRole(request.Role);
+            var employee = Employee.Create(
+                company.Id,
+                code,
+                user.FullName,
+                email,
+                phone: null,
+                department.Id,
+                managerEmployeeId: null,
+                user.Id,
+                designation,
+                workLocation: null,
+                skills: [],
+                AvailabilityStatus.Available,
+                now);
+            dbContext.Employees.Add(employee);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        logger.LogInformation("Admin created UserId {UserId} with role {Role} (Dept={DepartmentId}).", user.Id, request.Role, department?.Id);
+        return Result<UserProfileDto>.Success(ToProfileDto(user, [request.Role], department?.Id, department?.Name));
     }
 
     public async Task<PagedResult<UserProfileDto>> ListUsersAsync(
@@ -453,13 +498,98 @@ public sealed class AuthService(
             .GroupBy(x => x.UserId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.RoleName).ToArray());
 
+        var deptByUser = await ResolveUserDepartmentMapAsync(userIds, cancellationToken);
+
         var items = users
-            .Select(u => ToProfileDto(
-                u,
-                rolesByUser.TryGetValue(u.Id, out var roles) ? roles : []))
+            .Select(u =>
+            {
+                deptByUser.TryGetValue(u.Id, out var dept);
+                return ToProfileDto(
+                    u,
+                    rolesByUser.TryGetValue(u.Id, out var roles) ? roles : [],
+                    dept?.Id,
+                    dept?.Name);
+            })
             .ToList();
 
         return new PagedResult<UserProfileDto>(items, safePage, safeSize, totalCount);
+    }
+
+    public async Task<Result<UserProfileDto>> UpdateUserDepartmentAsync(
+        Guid targetUserId,
+        UpdateUserDepartmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByIdAsync(targetUserId.ToString());
+        if (user is null)
+        {
+            return Result<UserProfileDto>.NotFound("User not found.");
+        }
+
+        var roles = (await userManager.GetRolesAsync(user)).ToArray();
+        if (roles.Contains(AppRoles.Client, StringComparer.Ordinal))
+        {
+            return Result<UserProfileDto>.Validation("Client accounts cannot be assigned to an internal department.");
+        }
+
+        var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
+        Department? department = null;
+        if (request.DepartmentId.HasValue)
+        {
+            department = await dbContext.Departments
+                .AsNoTracking()
+                .SingleOrDefaultAsync(d => d.Id == request.DepartmentId.Value && d.CompanyId == company.Id && d.IsActive, cancellationToken);
+
+            if (department is null)
+            {
+                return Result<UserProfileDto>.Validation("Selected department does not exist or is inactive.");
+            }
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var employee = await dbContext.Employees
+            .FirstOrDefaultAsync(e => e.CompanyId == company.Id && e.UserId == user.Id, cancellationToken);
+
+        if (employee is null)
+        {
+            var primaryRole = roles.FirstOrDefault() ?? AppRoles.Worker;
+            var code = await GenerateUniqueEmployeeCodeAsync(company.Id, primaryRole, cancellationToken);
+            employee = Employee.Create(
+                company.Id,
+                code,
+                user.FullName,
+                user.Email ?? string.Empty,
+                phone: null,
+                department?.Id,
+                managerEmployeeId: null,
+                user.Id,
+                DefaultDesignationForRole(primaryRole),
+                workLocation: null,
+                skills: [],
+                AvailabilityStatus.Available,
+                now);
+            dbContext.Employees.Add(employee);
+        }
+        else
+        {
+            employee.UpdateProfile(
+                employee.EmployeeCode,
+                employee.FullName,
+                employee.Email,
+                employee.Phone,
+                department?.Id,
+                employee.ManagerEmployeeId,
+                employee.UserId,
+                employee.Designation,
+                employee.WorkLocation,
+                employee.GetSkillList(),
+                employee.Availability,
+                now);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        logger.LogInformation("Updated department for UserId {UserId} to {DepartmentId}.", user.Id, department?.Id);
+        return Result<UserProfileDto>.Success(ToProfileDto(user, roles, department?.Id, department?.Name));
     }
 
     public async Task<Result<UserProfileDto>> UpdateUserStatusAsync(
@@ -498,13 +628,15 @@ public sealed class AuthService(
         }
 
         var roles = (await userManager.GetRolesAsync(user)).ToArray();
+        var deptByUser = await ResolveUserDepartmentMapAsync([user.Id], cancellationToken);
+        deptByUser.TryGetValue(user.Id, out var dept);
         logger.LogInformation(
             "UserId {TargetUserId} active status changed to {IsActive} by Admin {AdminUserId}.",
             targetUserId,
             request.IsActive,
             actingAdminUserId);
 
-        return Result<UserProfileDto>.Success(ToProfileDto(user, roles));
+        return Result<UserProfileDto>.Success(ToProfileDto(user, roles, dept?.Id, dept?.Name));
     }
 
     public async Task<Result> ChangePasswordAsync(
@@ -609,9 +741,75 @@ public sealed class AuthService(
             .ToArrayAsync(cancellationToken);
     }
 
+    private sealed record DepartmentPair(Guid Id, string Name);
+
+    private async Task<Dictionary<Guid, DepartmentPair>> ResolveUserDepartmentMapAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken cancellationToken)
+    {
+        if (userIds.Count == 0)
+        {
+            return new Dictionary<Guid, DepartmentPair>();
+        }
+
+        var rows = await (from e in dbContext.Employees.AsNoTracking()
+                          join d in dbContext.Departments.AsNoTracking() on e.DepartmentId equals d.Id
+                          where e.UserId.HasValue && userIds.Contains(e.UserId.Value)
+                          select new { UserId = e.UserId!.Value, d.Id, d.Name })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => new DepartmentPair(g.First().Id, g.First().Name));
+    }
+
+    private async Task<string> GenerateUniqueEmployeeCodeAsync(
+        Guid companyId,
+        string role,
+        CancellationToken cancellationToken)
+    {
+        var prefix = role switch
+        {
+            AppRoles.CompanyAdmin => "ADM",
+            AppRoles.ProjectManager => "PM",
+            AppRoles.Supervisor => "SUP",
+            _ => "EMP"
+        };
+
+        var existingCodes = await dbContext.Employees
+            .AsNoTracking()
+            .Where(e => e.CompanyId == companyId && e.EmployeeCode.StartsWith(prefix))
+            .Select(e => e.EmployeeCode)
+            .ToArrayAsync(cancellationToken);
+
+        var set = existingCodes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var n = 1; n <= 9999; n++)
+        {
+            var candidate = $"{prefix}-{n:D3}";
+            if (!set.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return $"{prefix}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+    }
+
+    private static string DefaultDesignationForRole(string role) => role switch
+    {
+        AppRoles.CompanyAdmin => "Company Administrator",
+        AppRoles.ProjectManager => "Project Manager",
+        AppRoles.Supervisor => "Site Supervisor",
+        _ => "Field Employee"
+    };
+
     private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
-    private static UserProfileDto ToProfileDto(ApplicationUser user, IReadOnlyList<string> roles) =>
+    private static UserProfileDto ToProfileDto(
+        ApplicationUser user,
+        IReadOnlyList<string> roles,
+        Guid? departmentId = null,
+        string? departmentName = null) =>
         new(
             user.Id,
             user.FullName,
@@ -619,7 +817,9 @@ public sealed class AuthService(
             roles,
             user.IsActive,
             user.CreatedAtUtc,
-            user.LastLoginAtUtc);
+            user.LastLoginAtUtc,
+            departmentId,
+            departmentName);
 
     private static IReadOnlyDictionary<string, string[]> ToValidationDictionary(
         IEnumerable<IdentityError> errors)

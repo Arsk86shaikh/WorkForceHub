@@ -26,6 +26,7 @@ public sealed class ProjectsController(IProjectService projectService) : ApiCont
         [FromQuery] ProjectStatus? status = null,
         [FromQuery] PriorityLevel? priority = null,
         [FromQuery] Guid? clientId = null,
+        [FromQuery] Guid? departmentId = null,
         [FromQuery] string? sortBy = "updatedAtUtc",
         [FromQuery] string? sortDir = "desc",
         CancellationToken cancellationToken = default)
@@ -43,6 +44,7 @@ public sealed class ProjectsController(IProjectService projectService) : ApiCont
             status,
             priority,
             clientId,
+            departmentId,
             sortBy,
             sortDir);
 

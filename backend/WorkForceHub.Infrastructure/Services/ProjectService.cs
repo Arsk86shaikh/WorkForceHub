@@ -83,6 +83,11 @@ public sealed class ProjectService(
             baseQuery = baseQuery.Where(p => p.ClientId == query.ClientId.Value);
         }
 
+        if (query.DepartmentId.HasValue)
+        {
+            baseQuery = baseQuery.Where(p => p.DepartmentId == query.DepartmentId.Value);
+        }
+
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToLowerInvariant();
@@ -126,7 +131,8 @@ public sealed class ProjectService(
             .ToListAsync(cancellationToken);
 
         var hideSensitiveInternalData = isClient;
-        var items = await MapSummariesAsync(projects, hideSensitiveInternalData, cancellationToken);
+        var hideBudget = !CanViewBudget(roles);
+        var items = await MapSummariesAsync(projects, hideSensitiveInternalData, hideBudget, cancellationToken);
         return new PagedResult<ProjectSummaryDto>(items, safePage, safeSize, totalCount);
     }
 
@@ -153,7 +159,8 @@ public sealed class ProjectService(
         }
 
         var isClientOnly = IsClientOnly(roles);
-        var detail = await BuildProjectDetailAsync(project, hideSensitiveInternalData: isClientOnly, cancellationToken);
+        var hideBudget = !CanViewBudget(roles);
+        var detail = await BuildProjectDetailAsync(project, hideSensitiveInternalData: isClientOnly, hideBudget, cancellationToken);
         return Result<ProjectDetailDto>.Success(detail);
     }
 
@@ -188,6 +195,7 @@ public sealed class ProjectService(
             company.Id,
             projectId: null,
             request.ProjectCode,
+            request.DepartmentId,
             request.ClientId,
             effectiveManagerId,
             cancellationToken);
@@ -197,6 +205,7 @@ public sealed class ProjectService(
             return Result<ProjectDetailDto>.Failure(validation.Error!);
         }
 
+        var effectiveBudget = isAdmin ? request.Budget : 0m;
         var now = DateTimeOffset.UtcNow;
         Project project;
         try
@@ -212,8 +221,9 @@ public sealed class ProjectService(
                 request.StartDate,
                 request.EndDate,
                 request.Priority,
-                request.Budget,
-                now);
+                effectiveBudget,
+                now,
+                request.DepartmentId);
         }
         catch (ArgumentException ex)
         {
@@ -232,7 +242,7 @@ public sealed class ProjectService(
         await dbContext.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Created project {ProjectId} ({Code}).", project.Id, project.ProjectCode);
 
-        var detail = await BuildProjectDetailAsync(project, hideSensitiveInternalData: false, cancellationToken);
+        var detail = await BuildProjectDetailAsync(project, hideSensitiveInternalData: false, hideBudget: !CanViewBudget(roles), cancellationToken);
         return Result<ProjectDetailDto>.Success(detail);
     }
 
@@ -261,6 +271,7 @@ public sealed class ProjectService(
             company.Id,
             projectId: id,
             request.ProjectCode,
+            request.DepartmentId,
             request.ClientId,
             request.ManagerEmployeeId,
             cancellationToken);
@@ -270,6 +281,8 @@ public sealed class ProjectService(
             return Result<ProjectDetailDto>.Failure(validation.Error!);
         }
 
+        var isAdmin = roles.Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal);
+        var effectiveBudget = isAdmin ? request.Budget : project.Budget;
         try
         {
             project.UpdateDetails(
@@ -282,8 +295,9 @@ public sealed class ProjectService(
                 request.StartDate,
                 request.EndDate,
                 request.Priority,
-                request.Budget,
-                DateTimeOffset.UtcNow);
+                effectiveBudget,
+                DateTimeOffset.UtcNow,
+                request.DepartmentId);
         }
         catch (ArgumentException ex)
         {
@@ -291,7 +305,7 @@ public sealed class ProjectService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        var detail = await BuildProjectDetailAsync(project, hideSensitiveInternalData: false, cancellationToken);
+        var detail = await BuildProjectDetailAsync(project, hideSensitiveInternalData: false, hideBudget: !CanViewBudget(roles), cancellationToken);
         return Result<ProjectDetailDto>.Success(detail);
     }
 
@@ -328,7 +342,7 @@ public sealed class ProjectService(
         await dbContext.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Transitioned Project {ProjectId} status to {Status}.", project.Id, project.Status);
 
-        var summaries = await MapSummariesAsync([project], hideSensitiveInternalData: false, cancellationToken);
+        var summaries = await MapSummariesAsync([project], hideSensitiveInternalData: false, hideBudget: !CanViewBudget(roles), cancellationToken);
         return Result<ProjectSummaryDto>.Success(summaries[0]);
     }
 
@@ -466,7 +480,6 @@ public sealed class ProjectService(
     {
         var company = await CompanyResolver.GetOrCreatePrimaryAsync(dbContext, cancellationToken);
         var project = await dbContext.Projects
-            .AsNoTracking()
             .SingleOrDefaultAsync(p => p.Id == projectId && p.CompanyId == company.Id, cancellationToken);
 
         if (project is null)
@@ -487,9 +500,10 @@ public sealed class ProjectService(
             return Result<MilestoneDto>.NotFound("Milestone not found.");
         }
 
+        var now = DateTimeOffset.UtcNow;
         try
         {
-            milestone.Update(request.Name, request.Description, request.DueDate, request.Status, DateTimeOffset.UtcNow);
+            milestone.Update(request.Name, request.Description, request.DueDate, request.Status, now);
         }
         catch (ArgumentException ex)
         {
@@ -497,7 +511,59 @@ public sealed class ProjectService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        // Auto-upgrade project status as milestone work progresses.
+        if (request.Status is MilestoneStatus.InProgress or MilestoneStatus.Completed)
+        {
+            await AutoUpgradeProjectStatusAsync(project, now, cancellationToken);
+        }
+
         return Result<MilestoneDto>.Success(ToMilestoneDto(milestone));
+    }
+
+    private async Task AutoUpgradeProjectStatusAsync(
+        Project project,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var milestones = await dbContext.Milestones
+            .AsNoTracking()
+            .Where(m => m.ProjectId == project.Id && m.Status != MilestoneStatus.Cancelled)
+            .Select(m => m.Status)
+            .ToListAsync(cancellationToken);
+
+        var tasks = await dbContext.Tasks
+            .AsNoTracking()
+            .Where(t => t.ProjectId == project.Id)
+            .Select(t => t.Status)
+            .ToListAsync(cancellationToken);
+
+        var hasStarted = milestones.Any(s => s is MilestoneStatus.InProgress or MilestoneStatus.Completed) ||
+                         tasks.Any(s => s is WorkTaskStatus.InProgress or WorkTaskStatus.InReview or WorkTaskStatus.Completed);
+
+        var totalItems = milestones.Count + tasks.Count;
+        var completedItems = milestones.Count(s => s == MilestoneStatus.Completed) +
+                             tasks.Count(s => s == WorkTaskStatus.Completed);
+
+        var changed = false;
+        if (project.Status == ProjectStatus.Planning && hasStarted)
+        {
+            project.TransitionStatus(ProjectStatus.Active, now);
+            changed = true;
+            logger.LogInformation("Auto-upgraded Project {ProjectId} status Planning -> Active.", project.Id);
+        }
+
+        if (project.Status == ProjectStatus.Active && totalItems > 0 && completedItems == totalItems)
+        {
+            project.TransitionStatus(ProjectStatus.Completed, now);
+            changed = true;
+            logger.LogInformation("Auto-upgraded Project {ProjectId} status Active -> Completed (100%).", project.Id);
+        }
+
+        if (changed)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
     }
 
     public async Task<Result<MilestoneDto>> ReviewMilestoneByClientAsync(
@@ -545,6 +611,7 @@ public sealed class ProjectService(
         Guid companyId,
         Guid? projectId,
         string projectCode,
+        Guid? departmentId,
         Guid? clientId,
         Guid? managerEmployeeId,
         CancellationToken cancellationToken)
@@ -559,6 +626,18 @@ public sealed class ProjectService(
         if (duplicateCode)
         {
             return Result.Conflict($"Project code '{normalizedCode}' already exists.");
+        }
+
+        if (departmentId.HasValue)
+        {
+            var deptExists = await dbContext.Departments
+                .AsNoTracking()
+                .AnyAsync(d => d.Id == departmentId.Value && d.CompanyId == companyId && d.IsActive, cancellationToken);
+
+            if (!deptExists)
+            {
+                return Result.Validation("Selected department does not exist or is inactive.");
+            }
         }
 
         if (clientId.HasValue)
@@ -582,6 +661,27 @@ public sealed class ProjectService(
             if (manager is null || manager.EmploymentStatus == EmploymentStatus.Inactive)
             {
                 return Result.Validation("Selected project manager does not exist or is inactive.");
+            }
+
+            if (!manager.UserId.HasValue)
+            {
+                return Result.Validation("Only employees linked to a Project Manager login account can be assigned as Project Manager.");
+            }
+
+            var isProjectManagerRole = await (from ur in dbContext.UserRoles.AsNoTracking()
+                                              join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                                              where ur.UserId == manager.UserId.Value && r.Name == AppRoles.ProjectManager
+                                              select r.Id)
+                .AnyAsync(cancellationToken);
+
+            if (!isProjectManagerRole)
+            {
+                return Result.Validation("Selected employee does not have the Project Manager role. Supervisors and workers cannot be assigned as Project Manager.");
+            }
+
+            if (departmentId.HasValue && manager.DepartmentId.HasValue && manager.DepartmentId.Value != departmentId.Value)
+            {
+                return Result.Validation("Selected Project Manager belongs to a different department than this project.");
             }
         }
 
@@ -689,12 +789,17 @@ public sealed class ProjectService(
         !roles.Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal) &&
         !roles.Contains(AppRoles.ProjectManager, StringComparer.Ordinal);
 
+    private static bool CanViewBudget(IReadOnlyList<string> roles) =>
+        roles.Contains(AppRoles.CompanyAdmin, StringComparer.Ordinal) ||
+        roles.Contains(AppRoles.Client, StringComparer.Ordinal);
+
     private async Task<ProjectDetailDto> BuildProjectDetailAsync(
         Project project,
         bool hideSensitiveInternalData,
+        bool hideBudget,
         CancellationToken cancellationToken)
     {
-        var summaries = await MapSummariesAsync([project], hideSensitiveInternalData, cancellationToken);
+        var summaries = await MapSummariesAsync([project], hideSensitiveInternalData, hideBudget, cancellationToken);
 
         List<ProjectMemberDto> memberDtos = [];
         if (!hideSensitiveInternalData)
@@ -735,6 +840,7 @@ public sealed class ProjectService(
     private async Task<IReadOnlyList<ProjectSummaryDto>> MapSummariesAsync(
         IReadOnlyList<Project> projects,
         bool hideSensitiveInternalData,
+        bool hideBudget,
         CancellationToken cancellationToken)
     {
         if (projects.Count == 0)
@@ -746,6 +852,11 @@ public sealed class ProjectService(
         var clientIds = projects
             .Where(p => p.ClientId.HasValue)
             .Select(p => p.ClientId!.Value)
+            .Distinct()
+            .ToArray();
+        var departmentIds = projects
+            .Where(p => p.DepartmentId.HasValue)
+            .Select(p => p.DepartmentId!.Value)
             .Distinct()
             .ToArray();
         var managerIds = projects
@@ -760,6 +871,13 @@ public sealed class ProjectService(
                 .AsNoTracking()
                 .Where(c => clientIds.Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+
+        var departments = departmentIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await dbContext.Departments
+                .AsNoTracking()
+                .Where(d => departmentIds.Contains(d.Id))
+                .ToDictionaryAsync(d => d.Id, d => d.Name, cancellationToken);
 
         var managers = managerIds.Length == 0
             ? new Dictionary<Guid, string>()
@@ -785,14 +903,36 @@ public sealed class ProjectService(
             .GroupBy(m => m.ProjectId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var tasks = await dbContext.Tasks
+            .AsNoTracking()
+            .Where(t => projectIds.Contains(t.ProjectId))
+            .Select(t => new { t.ProjectId, t.Status })
+            .ToListAsync(cancellationToken);
+
+        var tasksByProject = tasks
+            .GroupBy(t => t.ProjectId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         return projects.Select(p =>
         {
             var projMilestones = milestonesByProject.GetValueOrDefault(p.Id, []);
             var totalMilestones = projMilestones.Count;
             var completedMilestones = projMilestones.Count(m => m.Status == MilestoneStatus.Completed);
-            var progress = totalMilestones > 0
-                ? (int)Math.Round(completedMilestones * 100.0 / totalMilestones)
-                : p.Status == ProjectStatus.Completed ? 100 : 0;
+
+            var projTasks = tasksByProject.GetValueOrDefault(p.Id, []);
+            var totalTasks = projTasks.Count;
+            var completedTasks = projTasks.Count(t => t.Status == WorkTaskStatus.Completed);
+
+            var totalItems = totalMilestones + totalTasks;
+            var completedItems = completedMilestones + completedTasks;
+
+            var progress = p.Status == ProjectStatus.Completed
+                ? 100
+                : totalItems > 0
+                    ? (int)Math.Round(completedItems * 100.0 / totalItems)
+                    : p.Status is ProjectStatus.Active or ProjectStatus.OnHold
+                        ? 10
+                        : 0;
 
             return new ProjectSummaryDto(
                 p.Id,
@@ -803,19 +943,23 @@ public sealed class ProjectService(
                 p.Location,
                 p.ClientId,
                 p.ClientId.HasValue ? clients.GetValueOrDefault(p.ClientId.Value) : null,
+                p.DepartmentId,
+                p.DepartmentId.HasValue ? departments.GetValueOrDefault(p.DepartmentId.Value) : null,
                 p.ManagerEmployeeId,
                 p.ManagerEmployeeId.HasValue ? managers.GetValueOrDefault(p.ManagerEmployeeId.Value) : null,
                 p.StartDate,
                 p.EndDate,
                 p.Status,
                 p.Priority,
-                hideSensitiveInternalData ? null : p.Budget,
+                hideBudget ? null : p.Budget,
                 hideSensitiveInternalData ? [] : Project.GetAllowedNextStatuses(p.Status),
                 progress,
                 hideSensitiveInternalData ? 0 : memberCounts.GetValueOrDefault(p.Id, 0),
                 totalMilestones,
                 completedMilestones,
-                p.UpdatedAtUtc);
+                p.UpdatedAtUtc,
+                totalTasks,
+                completedTasks);
         }).ToList();
     }
 

@@ -29,9 +29,11 @@ public sealed class TasksController(ITaskService taskService) : ApiControllerBas
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         [FromQuery] Guid? projectId = null,
+        [FromQuery] Guid? departmentId = null,
         [FromQuery] WorkTaskStatus? status = null,
         [FromQuery] PriorityLevel? priority = null,
         [FromQuery] string? search = null,
+        [FromQuery] Guid? workListId = null,
         CancellationToken cancellationToken = default)
     {
         var userId = GetCurrentUserId();
@@ -40,8 +42,82 @@ public sealed class TasksController(ITaskService taskService) : ApiControllerBas
             return Unauthorized();
         }
 
-        var query = new TaskQueryParams(page, pageSize, projectId, status, priority, search);
+        var query = new TaskQueryParams(page, pageSize, projectId, departmentId, status, priority, search, workListId);
         return Ok(await taskService.ListAsync(query, userId.Value, GetCurrentUserRoles(), cancellationToken));
+    }
+
+    [HttpGet("worklists")]
+    [ProducesResponseType<IReadOnlyList<WorkListDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<WorkListDto>>> ListWorkLists(
+        [FromQuery] Guid? projectId = null,
+        [FromQuery] Guid? departmentId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        return Ok(await taskService.ListWorkListsAsync(projectId, departmentId, userId.Value, GetCurrentUserRoles(), cancellationToken));
+    }
+
+    [HttpPost("worklists")]
+    [Authorize(Roles = TaskManageRoles)]
+    [ProducesResponseType<WorkListDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<WorkListDto>> CreateWorkList(
+        [FromBody] CreateWorkListRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await taskService.CreateWorkListAsync(request, userId.Value, GetCurrentUserRoles(), cancellationToken);
+        return ToActionResult(result, StatusCodes.Status201Created);
+    }
+
+    [HttpPut("worklists/{id:guid}")]
+    [Authorize(Roles = TaskManageRoles)]
+    [ProducesResponseType<WorkListDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<WorkListDto>> UpdateWorkList(
+        Guid id,
+        [FromBody] UpdateWorkListRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await taskService.UpdateWorkListAsync(id, request, userId.Value, GetCurrentUserRoles(), cancellationToken);
+        return ToActionResult(result);
+    }
+
+    [HttpDelete("worklists/{id:guid}")]
+    [Authorize(Roles = TaskDeleteRoles)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteWorkList(Guid id, CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await taskService.DeleteWorkListAsync(id, userId.Value, GetCurrentUserRoles(), cancellationToken);
+        return result.IsSuccess ? NoContent() : ToProblemResult(result);
     }
 
     [HttpGet("{id:guid}")]
@@ -118,6 +194,26 @@ public sealed class TasksController(ITaskService taskService) : ApiControllerBas
         }
 
         var result = await taskService.TransitionStatusAsync(id, request, userId.Value, GetCurrentUserRoles(), cancellationToken);
+        return ToActionResult(result);
+    }
+
+    [HttpPost("{id:guid}/verify")]
+    [ProducesResponseType<TaskSummaryDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TaskSummaryDto>> Verify(
+        Guid id,
+        [FromBody] VerifyTaskRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        var result = await taskService.VerifyAsync(id, request, userId.Value, GetCurrentUserRoles(), cancellationToken);
         return ToActionResult(result);
     }
 

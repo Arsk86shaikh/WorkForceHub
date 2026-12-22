@@ -63,18 +63,27 @@ const MILESTONE_BADGE: Record<MilestoneStatus, { label: string; variant: BadgeVa
   Cancelled: { label: 'Cancelled', variant: 'danger' },
 };
 
-const projectSchema = z.object({
-  projectCode: z.string().trim().min(2, 'Project code is required.').max(30),
-  name: z.string().trim().min(2, 'Project name is required.').max(150),
-  description: z.string().max(1000).optional().or(z.literal('')),
-  location: z.string().max(150).optional().or(z.literal('')),
-  clientId: z.string().optional().or(z.literal('')),
-  managerEmployeeId: z.string().optional().or(z.literal('')),
-  startDate: z.string().optional().or(z.literal('')),
-  endDate: z.string().optional().or(z.literal('')),
-  priority: z.enum(['Low', 'Medium', 'High', 'Critical']),
-  budget: z.coerce.number().min(0, 'Budget must be zero or greater.'),
-});
+const projectSchema = z
+  .object({
+    projectCode: z.string().trim().min(2, 'Project code is required.').max(30),
+    name: z.string().trim().min(2, 'Project name is required.').max(150),
+    description: z.string().max(1000).optional().or(z.literal('')),
+    location: z.string().max(150).optional().or(z.literal('')),
+    departmentId: z.string().optional().or(z.literal('')),
+    clientId: z.string().optional().or(z.literal('')),
+    managerEmployeeId: z.string().optional().or(z.literal('')),
+    startDate: z.string().optional().or(z.literal('')),
+    endDate: z.string().optional().or(z.literal('')),
+    priority: z.enum(['Low', 'Medium', 'High', 'Critical']),
+    budget: z.coerce.number().min(0, 'Budget must be zero or greater.'),
+  })
+  .refine(
+    (data) => !data.startDate || !data.endDate || data.endDate >= data.startDate,
+    {
+      message: 'End date cannot be earlier than start date.',
+      path: ['endDate'],
+    },
+  );
 
 const clientSchema = z.object({
   name: z.string().trim().min(2, 'Client name is required.').max(150),
@@ -94,13 +103,24 @@ type ProjectFormValues = z.infer<typeof projectSchema>;
 type ClientFormValues = z.infer<typeof clientSchema>;
 type MilestoneFormValues = z.infer<typeof milestoneSchema>;
 
-function formatBudget(amount: number | null): string {
+function normalizeCurrencyCode(raw?: string | null): string {
+  const code = (raw || 'INR').trim().toUpperCase();
+  return code === 'IND' ? 'INR' : code;
+}
+
+function formatBudget(amount: number | null, rawCurrency = 'INR'): string {
   if (amount === null) return 'Restricted';
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(amount);
+  const currency = normalizeCurrencyCode(rawCurrency);
+  const locale = currency === 'INR' ? 'en-IN' : 'en-US';
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 0,
+    }).format(amount);
+  } catch {
+    return `${currency} ${amount.toLocaleString(locale)}`;
+  }
 }
 
 export function ProjectsPage() {
@@ -110,6 +130,7 @@ export function ProjectsPage() {
     user?.roles.some((r) => r === 'CompanyAdmin' || r === 'ProjectManager') ?? false;
   const isClientRole =
     (user?.roles.includes('Client') ?? false) && !canManageProjects;
+  const canViewBudget = isAdmin || isClientRole;
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<'projects' | 'clients'>('projects');
@@ -118,6 +139,7 @@ export function ProjectsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'' | ProjectStatus>('');
   const [priorityFilter, setPriorityFilter] = useState<'' | PriorityLevel>('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
 
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [projectDrawerOpen, setProjectDrawerOpen] = useState(false);
@@ -135,11 +157,12 @@ export function ProjectsPage() {
   const [memberDepartmentFilter, setMemberDepartmentFilter] = useState('');
   const [memberRole, setMemberRole] = useState<ProjectMemberRole>('Member');
   const [detailError, setDetailError] = useState<ParsedApiError | null>(null);
+  const [detailSuccess, setDetailSuccess] = useState<string | null>(null);
   const [milestoneFormError, setMilestoneFormError] = useState<ParsedApiError | null>(null);
   const [reviewFeedbackById, setReviewFeedbackById] = useState<Record<string, string>>({});
 
   const projectsQuery = useQuery({
-    queryKey: ['projects', page, search, statusFilter, priorityFilter],
+    queryKey: ['projects', page, search, statusFilter, priorityFilter, departmentFilter],
     queryFn: () =>
       projectsApi.listProjects({
         page,
@@ -147,6 +170,7 @@ export function ProjectsPage() {
         search: search.trim() || undefined,
         status: statusFilter || undefined,
         priority: priorityFilter || undefined,
+        departmentId: departmentFilter || undefined,
       }),
     enabled: tab === 'projects',
   });
@@ -173,8 +197,17 @@ export function ProjectsPage() {
   const departmentsQuery = useQuery({
     queryKey: ['departments', 'active'],
     queryFn: () => workforceApi.listDepartments(false),
-    enabled: canManageProjects && Boolean(selectedProjectId),
+    enabled: !isClientRole,
   });
+
+  const companyQuery = useQuery({
+    queryKey: ['workforce', 'company'],
+    queryFn: workforceApi.getCompany,
+    enabled: !isClientRole,
+    retry: false,
+  });
+
+  const budgetCurrency = normalizeCurrencyCode(companyQuery.data?.currency);
 
   const clientRoleUsersQuery = useQuery({
     queryKey: ['auth-users', 'client-options'],
@@ -189,6 +222,7 @@ export function ProjectsPage() {
       name: '',
       description: '',
       location: '',
+      departmentId: '',
       clientId: '',
       managerEmployeeId: '',
       startDate: '',
@@ -221,12 +255,13 @@ export function ProjectsPage() {
         name: values.name,
         description: values.description?.trim() || null,
         location: values.location?.trim() || null,
+        departmentId: values.departmentId || null,
         clientId: values.clientId || null,
         managerEmployeeId: values.managerEmployeeId || null,
         startDate: values.startDate || null,
         endDate: values.endDate || null,
         priority: values.priority,
-        budget: Number(values.budget) || 0,
+        budget: isAdmin ? Number(values.budget) || 0 : (editingProject?.budget ?? 0),
       };
       return editingProject
         ? projectsApi.updateProject(editingProject.id, payload)
@@ -249,12 +284,17 @@ export function ProjectsPage() {
   const transitionMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: ProjectStatus }) =>
       projectsApi.transitionProjectStatus(id, status),
-    onSuccess: async (_, vars) => {
+    onSuccess: async (updated, vars) => {
       setDetailError(null);
+      setDetailSuccess(
+        `Project status upgraded to ${STATUS_BADGE[updated.status].label} · Progress is now ${updated.progressPercent}%.`,
+      );
       await queryClient.invalidateQueries({ queryKey: ['projects'] });
       await queryClient.invalidateQueries({ queryKey: ['project-detail', vars.id] });
+      await queryClient.invalidateQueries({ queryKey: ['tasks'] });
     },
     onError: (err) => {
+      setDetailSuccess(null);
       setDetailError(parseApiError(err, 'Could not update project status.'));
     },
   });
@@ -329,10 +369,17 @@ export function ProjectsPage() {
       }),
     onSuccess: async (_, vars) => {
       setDetailError(null);
+      setDetailSuccess(
+        vars.status === 'Completed'
+          ? 'Milestone completed — Project progress & status updated automatically.'
+          : `Milestone moved to ${MILESTONE_BADGE[vars.status].label} — Project status updated if applicable.`,
+      );
       await queryClient.invalidateQueries({ queryKey: ['projects'] });
       await queryClient.invalidateQueries({ queryKey: ['project-detail', vars.projectId] });
+      await queryClient.invalidateQueries({ queryKey: ['tasks'] });
     },
     onError: (err) => {
+      setDetailSuccess(null);
       setDetailError(parseApiError(err, 'Could not update milestone status.'));
     },
   });
@@ -411,6 +458,7 @@ export function ProjectsPage() {
       name: '',
       description: '',
       location: '',
+      departmentId: '',
       clientId: '',
       managerEmployeeId: '',
       startDate: '',
@@ -429,6 +477,7 @@ export function ProjectsPage() {
       name: project.name,
       description: project.description ?? '',
       location: project.location ?? '',
+      departmentId: project.departmentId ?? '',
       clientId: project.clientId ?? '',
       managerEmployeeId: project.managerEmployeeId ?? '',
       startDate: project.startDate ?? '',
@@ -471,6 +520,22 @@ export function ProjectsPage() {
   const detail = projectDetailQuery.data;
   const clients = clientsQuery.data ?? [];
   const activeEmployees = employeesQuery.data?.items ?? [];
+  const selectedFormDepartmentId = projectForm.watch('departmentId');
+  const allProjectManagers = activeEmployees.filter(
+    (emp) => emp.userRole === 'ProjectManager',
+  );
+  const deptProjectManagers = selectedFormDepartmentId
+    ? allProjectManagers.filter((emp) => emp.departmentId === selectedFormDepartmentId)
+    : allProjectManagers;
+  const unassignedDeptProjectManagers = selectedFormDepartmentId
+    ? allProjectManagers.filter((emp) => !emp.departmentId)
+    : [];
+  const projectManagerOptions =
+    selectedFormDepartmentId && deptProjectManagers.length > 0
+      ? deptProjectManagers
+      : selectedFormDepartmentId
+        ? []
+        : allProjectManagers;
   const departments = departmentsQuery.data ?? [];
   const filteredMemberEmployees = memberDepartmentFilter
     ? activeEmployees.filter((e) => e.departmentId === memberDepartmentFilter)
@@ -672,7 +737,7 @@ export function ProjectsPage() {
         <>
           <Card className="p-4">
             <div className="grid gap-3 md:grid-cols-12">
-              <div className="relative md:col-span-6">
+              <div className={`relative ${isClientRole ? 'md:col-span-6' : 'md:col-span-4'}`}>
                 <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#64748B]" />
                 <input
                   type="search"
@@ -685,6 +750,27 @@ export function ProjectsPage() {
                   className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] py-2 pr-3 pl-9 text-sm text-[#172B4D] outline-none focus:border-[#0D9488] focus:bg-white"
                 />
               </div>
+
+              {!isClientRole && (
+                <div className="md:col-span-2">
+                  <select
+                    value={departmentFilter}
+                    onChange={(e) => {
+                      setDepartmentFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    aria-label="Filter by department"
+                    className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                  >
+                    <option value="">All Departments</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="md:col-span-3">
                 <select
@@ -776,7 +862,7 @@ export function ProjectsPage() {
                       <th className="px-4 py-3">Status</th>
                       <th className="px-4 py-3">Priority</th>
                       <th className="px-4 py-3">Progress</th>
-                      {!isClientRole && <th className="px-4 py-3 text-right">Budget</th>}
+                      {canViewBudget && <th className="px-4 py-3 text-right">Budget</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -787,13 +873,19 @@ export function ProjectsPage() {
                           key={project.id}
                           onClick={() => {
                             setDetailError(null);
+                            setMemberDepartmentFilter(project.departmentId ?? '');
                             setSelectedProjectId(project.id);
                           }}
                           className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
                         >
                           <td className="px-5 py-3.5">
-                            <div className="tabular-nums text-xs font-semibold text-[#0D9488]">
-                              {project.projectCode}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="tabular-nums text-xs font-semibold text-[#0D9488]">
+                                {project.projectCode}
+                              </span>
+                              {project.departmentName && (
+                                <Badge variant="teal">{project.departmentName}</Badge>
+                              )}
                             </div>
                             <div className="font-semibold text-[#172B4D]">{project.name}</div>
                           </td>
@@ -817,21 +909,31 @@ export function ProjectsPage() {
                             </Badge>
                           </td>
                           <td className="px-4 py-3.5">
-                            <div className="flex w-32 items-center gap-2">
-                              <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
-                                <div
-                                  className="h-full rounded-full bg-[#0D9488]"
-                                  style={{ width: `${project.progressPercent}%` }}
-                                />
+                            <div className="w-36 space-y-1">
+                              <div className="flex items-center gap-2">
+                                <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#F8FAFC] ring-1 ring-[#E2E8F0]">
+                                  <div
+                                    className={`h-full rounded-full transition-all ${
+                                      project.progressPercent >= 100
+                                        ? 'bg-emerald-500'
+                                        : 'bg-[#0D9488]'
+                                    }`}
+                                    style={{ width: `${project.progressPercent}%` }}
+                                  />
+                                </div>
+                                <span className="tabular-nums text-xs font-semibold text-[#172B4D]">
+                                  {project.progressPercent}%
+                                </span>
                               </div>
-                              <span className="tabular-nums text-xs font-semibold text-[#172B4D]">
-                                {project.progressPercent}%
-                              </span>
+                              <div className="tabular-nums text-[10px] text-[#64748B]">
+                                {project.completedMilestoneCount}/{project.milestoneCount} ms ·{' '}
+                                {project.completedTaskCount ?? 0}/{project.taskCount ?? 0} tasks
+                              </div>
                             </div>
                           </td>
-                          {!isClientRole && (
+                          {canViewBudget && (
                             <td className="tabular-nums px-4 py-3.5 text-right text-xs font-semibold text-[#172B4D]">
-                              {formatBudget(project.budget)}
+                              {formatBudget(project.budget, budgetCurrency)}
                             </td>
                           )}
                         </tr>
@@ -901,8 +1003,8 @@ export function ProjectsPage() {
                       </div>
                       <div className="mt-3 flex items-center justify-between">
                         <span className="tabular-nums text-xs font-semibold text-[#172B4D]">
-                          {!isClientRole
-                            ? `Budget: ${formatBudget(project.budget)}`
+                          {canViewBudget && project.budget !== null
+                            ? `Budget: ${formatBudget(project.budget, budgetCurrency)}`
                             : `${project.completedMilestoneCount}/${project.milestoneCount} done`}
                         </span>
                         <Button
@@ -957,7 +1059,10 @@ export function ProjectsPage() {
         open={Boolean(selectedProjectId)}
         title={detail?.summary.name ?? 'Project Details'}
         subtitle={detail?.summary.projectCode}
-        onClose={() => setSelectedProjectId(null)}
+        onClose={() => {
+          setSelectedProjectId(null);
+          setDetailSuccess(null);
+        }}
       >
         {projectDetailQuery.isLoading ? (
           <LoadingState message="Loading project details..." />
@@ -969,6 +1074,14 @@ export function ProjectsPage() {
           />
         ) : detail ? (
           <div className="space-y-6">
+            {detailSuccess && (
+              <div
+                role="status"
+                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+              >
+                {detailSuccess}
+              </div>
+            )}
             {detailError && (
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
                 <div className="font-semibold">{detailError.title}</div>
@@ -984,8 +1097,8 @@ export function ProjectsPage() {
                 <Badge variant={PRIORITY_BADGE[detail.summary.priority]}>
                   {detail.summary.priority} Priority
                 </Badge>
-                {detail.summary.budget !== null && (
-                  <Badge variant="navy">{formatBudget(detail.summary.budget)}</Badge>
+                {canViewBudget && detail.summary.budget !== null && (
+                  <Badge variant="navy">{formatBudget(detail.summary.budget, budgetCurrency)}</Badge>
                 )}
               </div>
               {canManageProjects && (
@@ -1005,6 +1118,12 @@ export function ProjectsPage() {
             )}
 
             <dl className="grid grid-cols-2 gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs">
+              <div>
+                <dt className="text-[#64748B]">Department</dt>
+                <dd className="mt-0.5 font-semibold text-[#172B4D]">
+                  {detail.summary.departmentName ?? 'Unassigned'}
+                </dd>
+              </div>
               <div>
                 <dt className="text-[#64748B]">Client</dt>
                 <dd className="mt-0.5 font-semibold text-[#172B4D]">
@@ -1031,27 +1150,71 @@ export function ProjectsPage() {
               </div>
             </dl>
 
+            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#172B4D]">Project Progress</span>
+                <span className="tabular-nums font-bold text-[#0D9488]">
+                  {detail.summary.progressPercent}%
+                </span>
+              </div>
+              <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white ring-1 ring-[#E2E8F0]">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    detail.summary.progressPercent >= 100 ? 'bg-emerald-500' : 'bg-[#0D9488]'
+                  }`}
+                  style={{ width: `${detail.summary.progressPercent}%` }}
+                />
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
+                <span className="tabular-nums">
+                  {detail.summary.completedMilestoneCount}/{detail.summary.milestoneCount} milestones ·{' '}
+                  {detail.summary.completedTaskCount ?? 0}/{detail.summary.taskCount ?? 0} tasks
+                </span>
+                {!isClientRole && (
+                  <span className="tabular-nums">
+                    {detail.summary.activeMemberCount} members assigned
+                  </span>
+                )}
+              </div>
+            </div>
+
             {canManageProjects && detail.summary.allowedNextStatuses.length > 0 && (
               <div>
-                <div className="text-xs font-semibold text-[#172B4D]">Transition Project Status</div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {detail.summary.allowedNextStatuses.map((nextStatus) => (
-                    <Button
-                      key={nextStatus}
-                      variant="secondary"
-                      size="sm"
-                      disabled={transitionMutation.isPending}
-                      onClick={() =>
-                        transitionMutation.mutate({
-                          id: detail.summary.id,
-                          status: nextStatus,
-                        })
-                      }
-                    >
-                      Move to {STATUS_BADGE[nextStatus].label}
-                    </Button>
-                  ))}
+                <div className="text-xs font-semibold text-[#172B4D]">
+                  Transition Project Status &amp; Progress
                 </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {detail.summary.allowedNextStatuses.map((nextStatus) => {
+                    const isUpgrade = nextStatus === 'Active' || nextStatus === 'Completed';
+                    const buttonLabel =
+                      nextStatus === 'Active'
+                        ? 'Start / Upgrade to Active'
+                        : nextStatus === 'Completed'
+                          ? 'Complete Project (100%)'
+                          : `Move to ${STATUS_BADGE[nextStatus].label}`;
+
+                    return (
+                      <Button
+                        key={nextStatus}
+                        variant={isUpgrade ? 'primary' : 'secondary'}
+                        size="sm"
+                        disabled={transitionMutation.isPending}
+                        onClick={() =>
+                          transitionMutation.mutate({
+                            id: detail.summary.id,
+                            status: nextStatus,
+                          })
+                        }
+                      >
+                        {buttonLabel}
+                      </Button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[11px] text-[#64748B]">
+                  Completing milestones or Kanban tasks also increases progress and auto-upgrades
+                  status (Planning → Active → Completed).
+                </p>
               </div>
             )}
 
@@ -1371,14 +1534,17 @@ export function ProjectsPage() {
               <label className="block text-xs font-semibold text-[#172B4D]">Project Code</label>
               <input
                 type="text"
+                autoComplete="off"
                 placeholder="WFH-204"
                 {...projectForm.register('projectCode')}
                 className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm uppercase text-[#172B4D] outline-none focus:border-[#0D9488]"
               />
-              {projectForm.formState.errors.projectCode && (
+              {projectForm.formState.errors.projectCode ? (
                 <p className="mt-1 text-xs text-rose-700">
                   {projectForm.formState.errors.projectCode.message}
                 </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-[#64748B]">Unique identifier (e.g. WFH-204)</p>
               )}
             </div>
             <div>
@@ -1422,18 +1588,23 @@ export function ProjectsPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-[#172B4D]">Client</label>
+              <label className="block text-xs font-semibold text-[#172B4D]">Department</label>
               <select
-                {...projectForm.register('clientId')}
+                {...projectForm.register('departmentId', {
+                  onChange: () => projectForm.setValue('managerEmployeeId', ''),
+                })}
                 className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
               >
-                <option value="">Internal / No Client</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
+                <option value="">All / No Specific Department</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({d.code})
                   </option>
                 ))}
               </select>
+              <p className="mt-1 text-[11px] text-[#64748B]">
+                Filters Project Managers &amp; project tasks by department.
+              </p>
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#172B4D]">Project Manager</label>
@@ -1441,18 +1612,64 @@ export function ProjectsPage() {
                 {...projectForm.register('managerEmployeeId')}
                 className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
               >
-                <option value="">Auto / Unassigned</option>
-                {activeEmployees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.fullName} ({emp.employeeCode})
-                  </option>
-                ))}
+                <option value="">
+                  {allProjectManagers.length === 0
+                    ? 'No Project Managers available'
+                    : 'Unassigned'}
+                </option>
+                {projectManagerOptions.length > 0 && (
+                  <optgroup
+                    label={
+                      selectedFormDepartmentId
+                        ? 'Department Project Managers'
+                        : 'Project Managers'
+                    }
+                  >
+                    {projectManagerOptions.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.fullName} ({emp.employeeCode})
+                        {!selectedFormDepartmentId && emp.departmentName
+                          ? ` — ${emp.departmentName}`
+                          : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {selectedFormDepartmentId && unassignedDeptProjectManagers.length > 0 && (
+                  <optgroup label="Unassigned Department PMs">
+                    {unassignedDeptProjectManagers.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.fullName} ({emp.employeeCode}) — Unassigned Dept
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
+              <p className="mt-1 text-[11px] text-[#64748B]">
+                {selectedFormDepartmentId && deptProjectManagers.length === 0
+                  ? 'No PM assigned to this department yet — assign one in Register & Users.'
+                  : 'Only active Project Manager accounts are shown here.'}
+              </p>
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-[#172B4D]">Client</label>
+            <select
+              {...projectForm.register('clientId')}
+              className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+            >
+              <option value="">Internal / No Client</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
+            <div className={isAdmin ? '' : 'sm:col-span-2'}>
               <label className="block text-xs font-semibold text-[#172B4D]">Site Location</label>
               <input
                 type="text"
@@ -1461,16 +1678,29 @@ export function ProjectsPage() {
                 className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#172B4D]">Budget (USD)</label>
-              <input
-                type="number"
-                min={0}
-                step="100"
-                {...projectForm.register('budget')}
-                className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
-              />
-            </div>
+            {isAdmin && (
+              <div>
+                <label className="block text-xs font-semibold text-[#172B4D]">
+                  Budget ({budgetCurrency})
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="100"
+                  {...projectForm.register('budget')}
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
+                />
+                {projectForm.formState.errors.budget ? (
+                  <p className="mt-1 text-xs text-rose-700">
+                    {projectForm.formState.errors.budget.message}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-[#64748B]">
+                    Visible only to Admin &amp; Client.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1489,6 +1719,11 @@ export function ProjectsPage() {
                 {...projectForm.register('endDate')}
                 className="mt-1 w-full rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm text-[#172B4D] outline-none focus:border-[#0D9488]"
               />
+              {projectForm.formState.errors.endDate && (
+                <p className="mt-1 text-xs text-rose-700">
+                  {projectForm.formState.errors.endDate.message}
+                </p>
+              )}
             </div>
           </div>
 

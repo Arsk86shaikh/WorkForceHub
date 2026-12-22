@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using WorkForceHub.Domain.Entities;
 using WorkForceHub.Domain.Enums;
 
 namespace WorkForceHub.Application.Features.Attendance;
@@ -11,6 +12,7 @@ public sealed record AttendanceRecordDto(
     string EmployeeName,
     string? EmployeeCode,
     string UserRole,
+    string ShiftName,
     string? DepartmentName,
     DateOnly WorkDate,
     string? SiteLocation,
@@ -23,7 +25,9 @@ public sealed record AttendanceRecordDto(
     int TotalBreakMinutes,
     int GrossMinutes,
     int NetWorkMinutes,
+    int ExtraHoursMinutes,
     int OvertimeMinutes,
+    string? OvertimeReason,
     bool IsBreakExceeded,
     AttendanceStatus Status,
     string? Notes,
@@ -34,6 +38,7 @@ public sealed record AttendanceSummaryDto(
     DateOnly TodayDate,
     int ScheduledWorkMinutes,
     int LunchBreakAllowanceMinutes,
+    int MaxOvertimeMinutes,
     int PresentTodayCount,
     int OnBreakTodayCount,
     int CompletedTodayCount,
@@ -52,6 +57,15 @@ public sealed record AttendanceQueryParams(
 
 public sealed record CheckInRequest
 {
+    [StringLength(60)]
+    public string? ShiftName { get; init; }
+
+    [Range(60, 960)]
+    public int? ScheduledWorkMinutes { get; init; }
+
+    [Range(0, 180)]
+    public int? LunchBreakAllowanceMinutes { get; init; }
+
     [StringLength(150)]
     public string? SiteLocation { get; init; }
 
@@ -63,4 +77,13 @@ public sealed record CheckOutRequest
 {
     [StringLength(500)]
     public string? Notes { get; init; }
+}
+
+public sealed record UpdateOvertimeRequest
+{
+    [Range(0, AttendanceRecord.MaxOvertimeMinutes)]
+    public int ExtraHoursMinutes { get; init; }
+
+    [StringLength(300)]
+    public string? Reason { get; init; }
 }

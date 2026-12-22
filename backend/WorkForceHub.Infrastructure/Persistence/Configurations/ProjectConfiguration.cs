@@ -53,6 +53,7 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
             .IsRequired();
 
         builder.HasIndex(p => p.CompanyId);
+        builder.HasIndex(p => p.DepartmentId);
         builder.HasIndex(p => p.ClientId);
         builder.HasIndex(p => p.ManagerEmployeeId);
         builder.HasIndex(p => new { p.CompanyId, p.Status });
@@ -63,6 +64,11 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         builder.HasOne<Company>()
             .WithMany()
             .HasForeignKey(p => p.CompanyId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Department>()
+            .WithMany()
+            .HasForeignKey(p => p.DepartmentId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Client>()

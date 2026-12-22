@@ -29,6 +29,7 @@ export interface ProjectQuery {
   status?: ProjectStatus;
   priority?: PriorityLevel;
   clientId?: string;
+  departmentId?: string;
   sortBy?: string;
   sortDir?: 'asc' | 'desc';
 }
@@ -39,6 +40,7 @@ export interface ProjectPayload {
   description?: string | null;
   location?: string | null;
   clientId?: string | null;
+  departmentId?: string | null;
   managerEmployeeId?: string | null;
   startDate?: string | null;
   endDate?: string | null;

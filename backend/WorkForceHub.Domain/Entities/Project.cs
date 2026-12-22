@@ -13,6 +13,7 @@ public sealed class Project
 
     public Guid Id { get; private set; }
     public Guid CompanyId { get; private set; }
+    public Guid? DepartmentId { get; private set; }
     public Guid? ClientId { get; private set; }
     public Guid? ManagerEmployeeId { get; private set; }
     public string ProjectCode { get; private set; } = string.Empty;
@@ -39,7 +40,8 @@ public sealed class Project
         DateOnly? endDate,
         PriorityLevel priority,
         decimal budget,
-        DateTimeOffset utcNow)
+        DateTimeOffset utcNow,
+        Guid? departmentId = null)
     {
         if (companyId == Guid.Empty)
         {
@@ -64,7 +66,8 @@ public sealed class Project
             endDate,
             priority,
             budget,
-            utcNow);
+            utcNow,
+            departmentId);
         return project;
     }
 
@@ -79,7 +82,8 @@ public sealed class Project
         DateOnly? endDate,
         PriorityLevel priority,
         decimal budget,
-        DateTimeOffset utcNow)
+        DateTimeOffset utcNow,
+        Guid? departmentId = null)
     {
         if (string.IsNullOrWhiteSpace(projectCode))
         {
@@ -105,6 +109,7 @@ public sealed class Project
         Name = name.Trim();
         Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         Location = string.IsNullOrWhiteSpace(location) ? null : location.Trim();
+        DepartmentId = departmentId;
         ClientId = clientId;
         ManagerEmployeeId = managerEmployeeId;
         StartDate = startDate;
