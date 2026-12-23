@@ -2,9 +2,13 @@ import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowRight,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Layers,
   LayoutGrid,
   Link2,
   List,
@@ -18,6 +22,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { Link } from 'react-router-dom';
 import { z } from 'zod';
 import { Badge, type BadgeVariant } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -34,11 +39,22 @@ import type {
   ProjectStatus,
   ProjectSummary,
 } from '../../types/projects';
+import type { WorkTaskStatus } from '../../types/tasks';
 import { parseApiError, type ParsedApiError } from '../../utils/errorParser';
 import { authApi } from '../auth/authApi';
 import { useAuth } from '../auth/useAuth';
 import { workforceApi } from '../employees/workforceApi';
+import { tasksApi } from '../tasks/tasksApi';
 import { projectsApi } from './projectsApi';
+
+const TASK_STATUS_BADGE: Record<WorkTaskStatus, { label: string; variant: BadgeVariant }> = {
+  Pending: { label: 'Pending', variant: 'neutral' },
+  InProgress: { label: 'In Progress', variant: 'info' },
+  OnHold: { label: 'On Hold', variant: 'warning' },
+  InReview: { label: 'In Review', variant: 'teal' },
+  Completed: { label: 'Completed', variant: 'success' },
+  Rejected: { label: 'Rejected', variant: 'danger' },
+};
 
 const STATUS_BADGE: Record<ProjectStatus, { label: string; variant: BadgeVariant }> = {
   Planning: { label: 'Planning', variant: 'info' },
@@ -160,6 +176,7 @@ export function ProjectsPage() {
   const [detailSuccess, setDetailSuccess] = useState<string | null>(null);
   const [milestoneFormError, setMilestoneFormError] = useState<ParsedApiError | null>(null);
   const [reviewFeedbackById, setReviewFeedbackById] = useState<Record<string, string>>({});
+  const [collapsedWorkListIds, setCollapsedWorkListIds] = useState<Record<string, boolean>>({});
 
   const projectsQuery = useQuery({
     queryKey: ['projects', page, search, statusFilter, priorityFilter, departmentFilter],
@@ -179,6 +196,18 @@ export function ProjectsPage() {
     queryKey: ['project-detail', selectedProjectId],
     queryFn: () => projectsApi.getProject(selectedProjectId!),
     enabled: Boolean(selectedProjectId),
+  });
+
+  const projectWorkListsQuery = useQuery({
+    queryKey: ['project-worklists', selectedProjectId],
+    queryFn: () => tasksApi.listWorkLists({ projectId: selectedProjectId! }),
+    enabled: Boolean(selectedProjectId) && !isClientRole,
+  });
+
+  const projectTasksQuery = useQuery({
+    queryKey: ['project-tasks', selectedProjectId],
+    queryFn: () => tasksApi.listTasks({ projectId: selectedProjectId!, page: 1, pageSize: 100 }),
+    enabled: Boolean(selectedProjectId) && !isClientRole,
   });
 
   const clientsQuery = useQuery({
@@ -1341,6 +1370,176 @@ export function ProjectsPage() {
                 )}
               </div>
             )}
+
+            {!isClientRole && (() => {
+              const workLists = projectWorkListsQuery.data ?? [];
+              const projectTasks = projectTasksQuery.data?.items ?? [];
+              const ungroupedTasks = projectTasks.filter(
+                (t) => !t.workListId || !workLists.some((wl) => wl.id === t.workListId),
+              );
+              const isLoadingWork =
+                projectWorkListsQuery.isLoading || projectTasksQuery.isLoading;
+
+              return (
+                <div className="space-y-3 border-t border-[#E2E8F0] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Layers className="h-4 w-4 text-[#0D9488]" />
+                      <h3 className="text-sm font-semibold text-[#172B4D]">
+                        Work Lists &amp; Tasks ({workLists.length} {workLists.length === 1 ? 'list' : 'lists'} · {projectTasks.length} {projectTasks.length === 1 ? 'task' : 'tasks'})
+                      </h3>
+                    </div>
+                    <Link
+                      to="/tasks"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] px-2.5 py-1 text-[11px] font-semibold text-[#0D9488] transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA]"
+                    >
+                      Open Tasks Board
+                      <ArrowRight className="h-3 w-3" />
+                    </Link>
+                  </div>
+
+                  {isLoadingWork ? (
+                    <p className="text-xs text-[#64748B]">Loading work lists and tasks...</p>
+                  ) : workLists.length === 0 && projectTasks.length === 0 ? (
+                    <p className="text-xs text-[#64748B]">
+                      No work lists or tasks created for this project yet. Open Tasks Board to add work lists and tasks.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {workLists.map((wl) => {
+                        const wlTasks = projectTasks.filter((t) => t.workListId === wl.id);
+                        const isCollapsed = Boolean(collapsedWorkListIds[wl.id]);
+
+                        return (
+                          <div
+                            key={wl.id}
+                            className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedWorkListIds((prev) => ({
+                                  ...prev,
+                                  [wl.id]: !prev[wl.id],
+                                }))
+                              }
+                              className="flex w-full cursor-pointer items-center justify-between gap-3 bg-[#F8FAFC] px-3.5 py-2.5 text-left hover:bg-[#F1F5F9]"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                {isCollapsed ? (
+                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#0D9488]" />
+                                )}
+                                <span className="truncate text-xs font-bold text-[#172B4D]">
+                                  {wl.name}
+                                </span>
+                                <span className="tabular-nums rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#64748B] ring-1 ring-[#E2E8F0]">
+                                  {wlTasks.length} {wlTasks.length === 1 ? 'task' : 'tasks'}
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[#E2E8F0] sm:block">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      wl.progressPercent >= 100 ? 'bg-emerald-500' : 'bg-[#0D9488]'
+                                    }`}
+                                    style={{ width: `${wl.progressPercent}%` }}
+                                  />
+                                </div>
+                                <span className="tabular-nums text-[11px] font-semibold text-[#172B4D]">
+                                  {wl.completedTaskCount}/{wl.taskCount} ({wl.progressPercent}%)
+                                </span>
+                              </div>
+                            </button>
+
+                            {!isCollapsed && (
+                              <div className="divide-y divide-[#E2E8F0] border-t border-[#E2E8F0]">
+                                {wlTasks.length === 0 ? (
+                                  <div className="px-3.5 py-2.5 text-xs text-[#64748B]">
+                                    No tasks inside this work list yet.
+                                  </div>
+                                ) : (
+                                  wlTasks.map((task) => {
+                                    const stBadge = TASK_STATUS_BADGE[task.status];
+                                    return (
+                                      <div
+                                        key={task.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                                      >
+                                        <div className="min-w-0 flex-1">
+                                          <div className="font-semibold text-[#172B4D]">
+                                            {task.title}
+                                          </div>
+                                          <div className="mt-0.5 text-[11px] text-[#64748B]">
+                                            {task.assignedToName
+                                              ? `Assigned: ${task.assignedToName}`
+                                              : 'Unassigned'}
+                                            {task.dueDate ? ` · Due: ${task.dueDate}` : ''}
+                                          </div>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <Badge variant={PRIORITY_BADGE[task.priority]}>
+                                            {task.priority}
+                                          </Badge>
+                                          <Badge variant={stBadge.variant}>{stBadge.label}</Badge>
+                                          {task.isVerified && (
+                                            <Badge variant="success">
+                                              <CheckCircle2 className="mr-0.5 h-3 w-3" />
+                                              Verified
+                                            </Badge>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {ungroupedTasks.length > 0 && (
+                        <div className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
+                          <div className="flex items-center justify-between bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#64748B]">
+                            <span>General Tasks (No Work List)</span>
+                            <span className="tabular-nums">{ungroupedTasks.length}</span>
+                          </div>
+                          <div className="divide-y divide-[#E2E8F0] border-t border-[#E2E8F0]">
+                            {ungroupedTasks.map((task) => {
+                              const stBadge = TASK_STATUS_BADGE[task.status];
+                              return (
+                                <div
+                                  key={task.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-semibold text-[#172B4D]">{task.title}</div>
+                                    <div className="mt-0.5 text-[11px] text-[#64748B]">
+                                      {task.assignedToName
+                                        ? `Assigned: ${task.assignedToName}`
+                                        : 'Unassigned'}
+                                      {task.dueDate ? ` · Due: ${task.dueDate}` : ''}
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Badge variant={PRIORITY_BADGE[task.priority]}>
+                                      {task.priority}
+                                    </Badge>
+                                    <Badge variant={stBadge.variant}>{stBadge.label}</Badge>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="space-y-3 border-t border-[#E2E8F0] pt-4">
               <h3 className="text-sm font-semibold text-[#172B4D]">

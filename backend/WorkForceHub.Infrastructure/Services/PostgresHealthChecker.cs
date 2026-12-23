@@ -14,7 +14,7 @@ public sealed class PostgresHealthChecker(
     DatabaseRuntimeOptions runtimeOptions,
     ILogger<PostgresHealthChecker> logger) : IDatabaseHealthChecker
 {
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(15);
 
     public async Task<DatabaseHealthState> CheckAsync(CancellationToken cancellationToken)
     {
@@ -30,9 +30,9 @@ public sealed class PostgresHealthChecker(
         {
             var normalizedConnectionString = PostgresConnectionStringNormalizer.Normalize(connectionString);
             var builder = new NpgsqlConnectionStringBuilder(normalizedConnectionString);
-            if (builder.Timeout <= 0 || builder.Timeout > 5)
+            if (builder.Timeout <= 0 || builder.Timeout > 15)
             {
-                builder.Timeout = 5;
+                builder.Timeout = 15;
             }
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -53,7 +53,11 @@ public sealed class PostgresHealthChecker(
         catch (Exception ex)
         {
             // Log only exception type/SQL state, never connection string or credentials.
-            logger.LogWarning("Database health check failed ({ExceptionType}).", ex.GetType().Name);
+            var sqlState = ex is PostgresException pg ? pg.SqlState : "none";
+            logger.LogWarning(
+                "Database health check failed ({ExceptionType}, SqlState={SqlState}).",
+                ex.GetType().Name,
+                sqlState);
             return DatabaseHealthState.Unreachable;
         }
     }

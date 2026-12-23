@@ -873,6 +873,149 @@ export function TasksPage() {
               );
             })}
           </div>
+
+          {workListFilter !== 'All' && workListFilter !== '__none__' && (() => {
+            const activeWl = visibleWorkLists.find((w) => w.id === workListFilter);
+            if (!activeWl) return null;
+            const wlTasks = tasks.filter((t) => t.workListId === activeWl.id);
+
+            return (
+              <Card className="overflow-hidden border-[#0D9488]/40">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] bg-[#F0FDFA] px-4 py-3">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+                      <Layers className="h-4 w-4 text-[#0D9488]" />
+                      {activeWl.name}
+                      <span className="tabular-nums rounded bg-white px-2 py-0.5 text-xs font-semibold text-[#0F766E] ring-1 ring-[#0D9488]/25">
+                        {wlTasks.length} {wlTasks.length === 1 ? 'task' : 'tasks'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-[#475569]">
+                      {activeWl.projectCode} · {activeWl.projectName}
+                      {activeWl.departmentName ? ` · ${activeWl.departmentName}` : ''} — All tasks under this work list ({activeWl.completedTaskCount}/{activeWl.taskCount} completed)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {canManageTasks && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => openCreateForm(activeWl.projectId, activeWl.id)}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add Task to {activeWl.name}
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setWorkListFilter('All')}
+                    >
+                      Close View
+                    </Button>
+                  </div>
+                </div>
+
+                {wlTasks.length === 0 ? (
+                  <div className="px-4 py-5 text-center text-xs text-[#64748B]">
+                    No tasks added to this work list yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] font-semibold text-[#64748B]">
+                        <tr>
+                          <th className="px-4 py-2.5">Task</th>
+                          <th className="px-4 py-2.5">Assignee</th>
+                          <th className="px-4 py-2.5">Due Date</th>
+                          <th className="px-4 py-2.5">Priority</th>
+                          <th className="px-4 py-2.5">Status</th>
+                          <th className="px-4 py-2.5">Verification</th>
+                          <th className="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E8F0]">
+                        {wlTasks.map((task) => (
+                          <tr key={task.id} className="hover:bg-[#F8FAFC]">
+                            <td className="px-4 py-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTaskId(task.id)}
+                                className="cursor-pointer text-left font-semibold text-[#172B4D] hover:text-[#0D9488]"
+                              >
+                                {task.title}
+                              </button>
+                            </td>
+                            <td className="px-4 py-2.5 text-[#475569]">
+                              {task.assignedToName ?? 'Unassigned'}
+                            </td>
+                            <td className="tabular-nums px-4 py-2.5 text-[#64748B]">
+                              {task.dueDate ?? '—'}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <Badge variant={PRIORITY_BADGE[task.priority]}>{task.priority}</Badge>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <Badge
+                                variant={
+                                  task.status === 'Completed'
+                                    ? 'success'
+                                    : task.status === 'OnHold'
+                                      ? 'warning'
+                                      : task.status === 'Rejected'
+                                        ? 'danger'
+                                        : task.status === 'InReview'
+                                          ? 'teal'
+                                          : task.status === 'InProgress'
+                                            ? 'info'
+                                            : 'neutral'
+                                }
+                              >
+                                {STATUS_LABELS[task.status]}
+                              </Badge>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {task.isVerified ? (
+                                <Badge variant="success">
+                                  <CheckCircle2 className="mr-0.5 h-3 w-3" />
+                                  Verified
+                                </Badge>
+                              ) : task.status === 'Completed' || task.status === 'InReview' ? (
+                                <Badge variant="warning">Needs Check</Badge>
+                              ) : (
+                                <span className="text-[#94A3B8]">—</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                {canManageTasks && (
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => openEditForm(task)}
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                    Edit
+                                  </Button>
+                                )}
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => setSelectedTaskId(task.id)}
+                                >
+                                  Details
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            );
+          })()}
         </div>
       )}
 

@@ -1,7 +1,9 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import type { AuthSession } from '../types/auth';
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5111/api';
+const baseURL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? 'http://localhost:5111/api' : '/api');
 
 let inMemoryAccessToken: string | null = null;
 let onSessionUpdated: ((session: AuthSession | null) => void) | null = null;

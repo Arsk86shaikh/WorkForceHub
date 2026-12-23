@@ -69,7 +69,42 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+var webRootIndex = Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html");
+var hasBundledFrontend = File.Exists(webRootIndex);
+
+if (hasBundledFrontend)
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+
 app.MapControllers();
+
+if (hasBundledFrontend)
+{
+    app.MapFallback(async context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            await context.Response.WriteAsJsonAsync(new { title = "Not Found", status = 404 });
+            return;
+        }
+
+        context.Response.ContentType = "text/html; charset=utf-8";
+        await context.Response.SendFileAsync(webRootIndex);
+    });
+}
+else
+{
+    app.MapGet("/", () => Results.Ok(new
+    {
+        service = "WorkForceHub API",
+        status = "running",
+        health = "/health",
+        ready = "/health/ready"
+    }));
+}
 
 app.Run();
 
