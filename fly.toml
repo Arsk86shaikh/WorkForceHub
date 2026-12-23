@@ -1,37 +1,39 @@
-# Root Fly.io configuration for WorkForceHub ASP.NET Core API (.NET 10)
-# Works with Fly.io GitHub Launch / Web Dashboard from repository root.
+# fly.toml app configuration file generated for workforcehub on 2026-12-22T07:17:49Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
 
-app = "workforcehub"
-primary_region = "bom"
+app = 'workforcehub'
+primary_region = 'sin'
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = 'Dockerfile'
 
 [env]
-  ASPNETCORE_ENVIRONMENT = "Production"
-  PORT = "8080"
-  Jwt__Issuer = "WorkForceHub"
-  Jwt__Audience = "WorkForceHub.Client"
-  Jwt__AccessTokenMinutes = "15"
-  Jwt__RefreshTokenDays = "7"
-  RateLimiting__AuthPermitPerMinute = "15"
+  ASPNETCORE_ENVIRONMENT = 'Production'
+  Jwt__AccessTokenMinutes = '15'
+  Jwt__Audience = 'WorkForceHub.Client'
+  Jwt__Issuer = 'WorkForceHub'
+  Jwt__RefreshTokenDays = '7'
+  PORT = '8080'
+  RateLimiting__AuthPermitPerMinute = '15'
 
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "stop"
+  auto_stop_machines = 'stop'
   auto_start_machines = true
   min_machines_running = 0
-  processes = ["app"]
+  processes = ['app']
 
   [[http_service.checks]]
-    grace_period = "15s"
-    interval = "30s"
-    method = "GET"
-    timeout = "5s"
-    path = "/health"
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '15s'
+    method = 'GET'
+    path = '/health'
 
 [[vm]]
-  memory = "512mb"
-  cpu_kind = "shared"
+  memory = '512mb'
+  cpu_kind = 'shared'
   cpus = 1
